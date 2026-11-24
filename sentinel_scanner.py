@@ -1067,7 +1067,10 @@ def run_domain_audit(target: str) -> dict[str, Any]:
 def generate_visual_scorecard(audit: dict[str, Any], png_path: Path, pdf_path: Path) -> None:
     """Render an executive Swiss-editorial 1-page posture briefing (.png & .pdf)."""
     try:
-        from editorial_renderer import build_client_brief_html, render_html_to_pdf_and_png
+        try:
+            from .editorial_renderer import build_client_brief_html, render_html_to_pdf_and_png
+        except ImportError:
+            from editorial_renderer import build_client_brief_html, render_html_to_pdf_and_png
 
         html_doc = build_client_brief_html(audit)
         if render_html_to_pdf_and_png(
