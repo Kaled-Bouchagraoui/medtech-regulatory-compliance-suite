@@ -16,7 +16,7 @@ from __future__ import annotations
 import html
 import json
 import shutil
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -1320,7 +1320,7 @@ def render_seo_pages(cfg: dict[str, Any], target: Path) -> dict[str, Path]:
     for extra_page in ("terms.html", "cgv.html", "privacy.html"):
         sitemap_urls.append(f"{website}/{extra_page}")
 
-    today_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    today_iso = datetime.now(UTC).strftime("%Y-%m-%d")
     url_nodes = "\n".join(
         f"  <url><loc>{html.escape(u)}</loc><lastmod>{today_iso}</lastmod></url>"
         for u in sitemap_urls
@@ -2240,7 +2240,7 @@ def render_storefront_html(cfg: dict[str, Any] | None = None) -> str:
   <footer class="site-foot">
     <div class="foot-inner">
       <div>
-        &copy; {datetime.now(timezone.utc).year} {html.escape(brand)} &middot; {html.escape(operator)} ({html.escape(city)})<br />
+        &copy; {datetime.now(UTC).year} {html.escape(brand)} &middot; {html.escape(operator)} ({html.escape(city)})<br />
         <span style="opacity:0.8;">{html.escape(prov.get('vat_notice', 'TVA non applicable, art. 293 B du CGI'))}</span>
       </div>
       <div>

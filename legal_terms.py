@@ -17,7 +17,7 @@ import html
 import json
 import re
 from copy import deepcopy
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -167,55 +167,55 @@ def get_legal_clauses(track: str = "general", cfg: dict[str, Any] | None = None)
     return [
         (
             "Provider & Commercial Entity Status",
-            f"Prepared by {provider_line}. Status: {prov['legal_status']} (SIRET: {siret_txt}; {prov['vat_notice']}). "
-            f"Contact: {prov['contact_email']} | Terms Version: {TERMS_VERSION}.",
+            (f"Prepared by {provider_line}. Status: {prov['legal_status']} (SIRET: {siret_txt}; {prov['vat_notice']}). "
+            f"Contact: {prov['contact_email']} | Terms Version: {TERMS_VERSION}."),
         ),
         (
             "1. Scope & Strictly Passive / Public Data Boundary",
-            f"{_track_scope_description(track)} All security checks remain strictly passive under Swiss Criminal Code "
-            "Art. 143bis and EU cybersecurity norms, and no patient-identifiable data (PHI/PII) is ingested during automated public-registry runs.",
+            (f"{_track_scope_description(track)} All security checks remain strictly passive under Swiss Criminal Code "
+            "Art. 143bis and EU cybersecurity norms, and no patient-identifiable data (PHI/PII) is ingested during automated public-registry runs."),
         ),
         (
             "2. No Legal, Medical, Regulatory Approval, or Certified Pen-Test Advice",
-            "All scores, Word dossiers, Excel workbooks, PRISMA tables, PSUR drafts, statutory gatekeeper alerts, and sample "
+            ("All scores, Word dossiers, Excel workbooks, PRISMA tables, PSUR drafts, statutory gatekeeper alerts, and sample "
             "server/DNS configuration snippets are provided strictly as automated engineering and documentation preparation aids. "
             "They do NOT constitute formal legal advice (Rechtsberatung / conseil juridique), clinical medical advice, a binding GDPR/nFADP "
             "adequacy opinion, or an accredited penetration-test certification. All regulatory deliverables must be independently reviewed "
             "and signed off by the Client's qualified Regulatory Affairs Specialist, PRRC (EU MDR Art. 15), DPO, or legal counsel prior to submission. "
             "Prior to executing any first paid commercial contract, the minor operator and legal representative will formalize guardian-authorized "
-            "terms and review regulatory-draft liability boundaries with qualified legal counsel.",
+            "terms and review regulatory-draft liability boundaries with qualified legal counsel."),
         ),
         (
             "3. Zero Fabrication Integrity & Public Source Accuracy",
-            "Software outputs reflect third-party public endpoints (DNS, HTTP headers, OpenFDA CC0, NLM ClinicalTrials.gov v2, "
+            ("Software outputs reflect third-party public endpoints (DNS, HTTP headers, OpenFDA CC0, NLM ClinicalTrials.gov v2, "
             "Europe PMC / NCBI PubMed) or Client-supplied files at the exact capture timestamp. Missing DOIs or conclusions are never "
-            "invented and are highlighted in soft amber for manual QA verification. Third-party registries can update after capture.",
+            "invented and are highlighted in soft amber for manual QA verification. Third-party registries can update after capture."),
         ),
         (
             "4. Client Authorization & Deployment Responsibility",
-            "By commissioning a paid deliverable or providing internal datasets/URLs, the Client represents that it holds full legal "
+            ("By commissioning a paid deliverable or providing internal datasets/URLs, the Client represents that it holds full legal "
             "authority over the target domain or dataset. Where optional Nginx, Cloudflare, Apache, or DNS records are included, "
-            "the Client's IT administrator is solely responsible for staging, testing, and backing up live production configurations before deployment.",
+            "the Client's IT administrator is solely responsible for staging, testing, and backing up live production configurations before deployment."),
         ),
         (
             "5. Limitation of Liability & No Guarantee of Agency Clearance",
-            "To the maximum extent permitted by applicable French law, deliverables are provided 'as is' at the point-in-time capture without warranty "
+            ("To the maximum extent permitted by applicable French law, deliverables are provided 'as is' at the point-in-time capture without warranty "
             "of uninterrupted regulatory approval by any Notified Body, FDA, EMA, MHRA, Swissmedic, or CNIL. The Provider shall not be liable for "
             "indirect, incidental, lost-profit, business-interruption, or regulatory-fine damages. Provider's total cumulative liability "
             "for any claim arising out of an engagement is strictly capped at the total fees actually paid by the Client for that specific engagement "
-            "(EUR 0 / zero liability for complimentary 1-page pre-engagement evaluation previews).",
+            "(EUR 0 / zero liability for complimentary 1-page pre-engagement evaluation previews)."),
         ),
         (
             "6. Invoicing, Payment & Intellectual Property License",
-            f"{pay['payment_terms']} Upon receipt of full cleared payment via {pay['invoicing_platform']} / Stripe / SEPA, the Client "
+            (f"{pay['payment_terms']} Upon receipt of full cleared payment via {pay['invoicing_platform']} / Stripe / SEPA, the Client "
             "receives a perpetual, non-exclusive internal business license to use, modify, and file the generated reports and configuration outputs. "
-            "Underlying automation software and source code remain the exclusive intellectual property of the Provider.",
+            "Underlying automation software and source code remain the exclusive intellectual property of the Provider."),
         ),
         (
             "7. Governing Law & Dispute Resolution",
-            f"These Terms are governed by the {prov['governing_law']}. In the event of any dispute arising out of commercial deliverables, "
+            (f"These Terms are governed by the {prov['governing_law']}. In the event of any dispute arising out of commercial deliverables, "
             f"the parties agree to seek amicable resolution first, failing which competent courts within the jurisdiction of {prov['jurisdiction_city']} "
-            "shall have jurisdiction to the extent permitted by law.",
+            "shall have jurisdiction to the extent permitted by law."),
         ),
     ]
 
@@ -231,21 +231,21 @@ def get_privacy_clauses(cfg: dict[str, Any] | None = None) -> list[tuple[str, st
         ),
         (
             "Data Processed, Source Provenance & Lawful Basis (EU GDPR Art. 6 & Art. 14)",
-            "For B2B technical outreach and contracted service delivery, we process only corporate contact details published on official websites, "
+            ("For B2B technical outreach and contracted service delivery, we process only corporate contact details published on official websites, "
             "public R&D registries (ROR v2, ClinicalTrials.gov, OpenFDA sponsor records), or public business directories, tracked in a local GDPR Art. 14 "
             "source-provenance ledger alongside date captured and opt-out status, plus client-supplied billing details required for statutory Tiime/French invoicing (GDPR Art. 6(1)(b)/(c)) "
             "and strictly passive public DNS/TLS/HTTP response metadata under legitimate interest (GDPR Art. 6(1)(f) & CNIL B2B guidelines). Unattended automated outreach "
-            "excludes Switzerland (CH) and Germany (DE), where contact stays manual 1-to-1 only.",
+            "excludes Switzerland (CH) and Germany (DE), where contact stays manual 1-to-1 only."),
         ),
         (
             "Zero Patient / Special-Category Health Data",
-            "Automated surveillance workflows query public aggregated endpoints (OpenFDA, ClinicalTrials.gov, PubMed/Europe PMC) or synthetic datasets. "
-            "Clients must not transmit identifiable Protected Health Information (PHI) unless covered by a separate written Data Processing Addendum (DPA).",
+            ("Automated surveillance workflows query public aggregated endpoints (OpenFDA, ClinicalTrials.gov, PubMed/Europe PMC) or synthetic datasets. "
+            "Clients must not transmit identifiable Protected Health Information (PHI) unless covered by a separate written Data Processing Addendum (DPA)."),
         ),
         (
             "Sub-Processors & Retention",
-            "Business correspondence and invoices use encrypted cloud mail/accounting providers (Gmail/Zoho, Tiime, Stripe when enabled) under EU/standard contractual safeguards. "
-            "Deliverables are retained during active engagement and statutory accounting periods (10 years for French invoices; immediate deletion upon request for evaluation previews).",
+            ("Business correspondence and invoices use encrypted cloud mail/accounting providers (Gmail/Zoho, Tiime, Stripe when enabled) under EU/standard contractual safeguards. "
+            "Deliverables are retained during active engagement and statutory accounting periods (10 years for French invoices; immediate deletion upon request for evaluation previews)."),
         ),
         (
             "Data Subject Rights & Immediate Opt-Out",
@@ -323,7 +323,7 @@ def render_terms_txt(track: str = "general", cfg: dict[str, Any] | None = None) 
     lines = [
         "=" * 78,
         f"  {prov['brand_name'].upper()} — TERMS OF SERVICE & LIABILITY DISCLAIMER",
-        f"  Version {TERMS_VERSION} | Track: {track} | Generated: {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}",
+        f"  Version {TERMS_VERSION} | Track: {track} | Generated: {datetime.now(UTC).strftime('%Y-%m-%d %H:%M UTC')}",
         "=" * 78,
         "",
     ]
@@ -494,7 +494,7 @@ def _render_editorial_legal_html(
     <div class="intro">{html.escape(intro)}</div>
     {''.join(cards)}
     <footer>
-      <span>&copy; {datetime.now(timezone.utc).year} {html.escape(prov['brand_name'])} &middot; {html.escape(prov['vat_notice'])}</span>
+      <span>&copy; {datetime.now(UTC).year} {html.escape(prov['brand_name'])} &middot; {html.escape(prov['vat_notice'])}</span>
       <span>{footer_links}</span>
     </footer>
   </main>

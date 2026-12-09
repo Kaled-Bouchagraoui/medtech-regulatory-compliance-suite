@@ -151,7 +151,7 @@ _SYSTEM_ROLE_BLACKLIST_PREFIXES = (
 
 PRICE_REGEX = re.compile(
     r"(?:\b(?:CHF|EUR|USD|GBP|AUD|CAD|SGD)\s?\d{2,4}\b|\b\d{2,4}\s?(?:CHF|EUR|USD|GBP|AUD|CAD|SGD|€|\$|£)\b|[€\$£]\s?\d{2,4}\b)",
-    re.I,
+    re.IGNORECASE,
 )
 
 # High-impact single-pass humanizer replacements
@@ -220,7 +220,7 @@ TARGET_ICP_SECTORS = {
 
 _NON_ICP_TLD_RE = re.compile(
     r"(?:^|\.)(?:edu|gov|mil)(?:\.[a-z]{2,})?$|(?:^|\.)(?:gouv|ac)\.[a-z]{2,}$",
-    re.I,
+    re.IGNORECASE,
 )
 
 _NON_ICP_EXACT_DOMAINS = (
@@ -273,12 +273,12 @@ _NON_ICP_NAME_RE = re.compile(
     r"beauty salon|massage therapy|acupuncture clinic|veterinary clinic|animal hospital|pet clinic|"
     r"games|gaming|yearbook|tidsskrift"
     r")\b",
-    re.I,
+    re.IGNORECASE,
 )
 
 _NON_ICP_LEGAL_NONPROFIT_RE = re.compile(
     r"\b(?:institute|helpline|coalition|society|legal aid|christic|romero|union|federation|council)\b",
-    re.I,
+    re.IGNORECASE,
 )
 
 _B2B_HEALTH_POSITIVE_RE = re.compile(
@@ -286,7 +286,7 @@ _B2B_HEALTH_POSITIVE_RE = re.compile(
     r"regulatory|genomics|biotech|biopharma|pharma|therapeutics|cro|"
     r"clinical research|clinical trial|dermo-cosmetic|cosmeceutical|skincare lab|"
     r"nutraceutical|probiotic|microbiome|veterinary pharma|animal health|cdmo|life\s+sciences?)\b",
-    re.I,
+    re.IGNORECASE,
 )
 
 
@@ -472,7 +472,7 @@ def verify_email_and_domain_hygiene(
         return False, f"INVALID_EMAIL_SYNTAX:{em}", meta
 
     local, em_dom = em.split("@", 1)
-    if any(local == p or local.startswith(p + ".") or local.startswith(p + "-") for p in _SYSTEM_ROLE_BLACKLIST_PREFIXES):
+    if any(local == p or local.startswith((p + ".", p + "-")) for p in _SYSTEM_ROLE_BLACKLIST_PREFIXES):
         return False, f"SYSTEM_NO_REPLY_MAILBOX:{local}", meta
 
     if em_dom in DISPOSABLE_EMAIL_DOMAINS:
@@ -522,7 +522,7 @@ def count_recent_24h_sent_breakdown(
     Count outbound sends over the rolling 24h window broken down into `primary` vs `followup`,
     deduplicating shared events logged in both `sent_ledger.csv` and `outreach_master_status.csv`.
     """
-    ref_now = now_utc or dt.datetime.now(dt.timezone.utc)
+    ref_now = now_utc or dt.datetime.now(dt.UTC)
     cutoff = ref_now - dt.timedelta(hours=hours)
 
     def _parse_ts(raw: str) -> dt.datetime | None:
@@ -530,10 +530,10 @@ def count_recent_24h_sent_breakdown(
         if not s:
             return None
         try:
-            d = dt.datetime.fromisoformat(s.replace("Z", "+00:00"))
+            d = dt.datetime.fromisoformat(s)
             if d.tzinfo is None:
-                d = d.replace(tzinfo=dt.timezone.utc)
-            return d.astimezone(dt.timezone.utc)
+                d = d.replace(tzinfo=dt.UTC)
+            return d.astimezone(dt.UTC)
         except Exception:
             return None
 
@@ -677,7 +677,7 @@ def extract_audit_trigger_metrics(
 
     spf_lookups = spf_diag.get("total_lookups")
     if spf_lookups is None:
-        m_spf = re.search(r"(\d+)\s*/\s*10\s*DNS\s*lookups|triggers\s*(\d+)\s*DNS\s*lookups", str(eml02.get("evidence", "")), re.I)
+        m_spf = re.search(r"(\d+)\s*/\s*10\s*DNS\s*lookups|triggers\s*(\d+)\s*DNS\s*lookups", str(eml02.get("evidence", "")), re.IGNORECASE)
         if m_spf:
             spf_lookups = int(m_spf.group(1) or m_spf.group(2))
 
@@ -775,7 +775,7 @@ def detector_1_cliche_signatures(text: str) -> tuple[float, list[str]]:
     score = 0.0
     hits: list[str] = []
     for pat, weight in AI_CLICHE_PATTERNS:
-        found = re.findall(pat, text, flags=re.I)
+        found = re.findall(pat, text, flags=re.IGNORECASE)
         if found:
             score += weight * min(len(found), 2)
             hits.append(f"cliche:{found[0]}")
@@ -830,7 +830,7 @@ def detector_3_syntactic_formulaicity(text: str) -> tuple[float, list[str]]:
     if len(sents) >= 4:
         starters = [s.split()[0].lower() for s in sents]
         most_common_cnt = max(starters.count(st) for st in set(starters))
-        if most_common_cnt >= max(3, int(math.ceil(len(sents) * 0.6))):
+        if most_common_cnt >= max(3, math.ceil(len(sents) * 0.6)):
             score += 20.0
             hits.append("repetitive_sentence_starters")
 
@@ -841,13 +841,13 @@ def detector_4_outreach_boilerplate(text: str) -> tuple[float, list[str]]:
     score = 0.0
     hits: list[str] = []
     for pat, weight in SALES_SPAM_PATTERNS:
-        found = re.findall(pat, text, flags=re.I)
+        found = re.findall(pat, text, flags=re.IGNORECASE)
         if found:
             score += weight
             hits.append(f"spam_cta:{found[0]}")
 
     first_line = text.strip().splitlines()[0] if text.strip() else ""
-    if re.search(r"^(?:Dear Sir/Madam|To Whom It May Concern|Sehr geehrte Damen und Herren|Madame, Monsieur,)", first_line, re.I):
+    if re.search(r"^(?:Dear Sir/Madam|To Whom It May Concern|Sehr geehrte Damen und Herren|Madame, Monsieur,)", first_line, re.IGNORECASE):
         score += 14.0
         hits.append("generic_greeting")
 
@@ -1482,7 +1482,7 @@ def load_suppression_records(
     if not suppression_csv or not suppression_csv.is_file():
         return sup_domains, sup_emails
 
-    ref_now = now_utc or dt.datetime.now(dt.timezone.utc)
+    ref_now = now_utc or dt.datetime.now(dt.UTC)
     with open(suppression_csv, "r", encoding="utf-8", newline="") as f:
         for row in csv.DictReader(f):
             dom = (row.get("domain") or "").strip().lower()
@@ -1493,9 +1493,9 @@ def load_suppression_records(
 
             if hold_until_raw:
                 try:
-                    hold_dt = dt.datetime.fromisoformat(hold_until_raw.replace("Z", "+00:00"))
+                    hold_dt = dt.datetime.fromisoformat(hold_until_raw)
                     if hold_dt.tzinfo is None:
-                        hold_dt = hold_dt.replace(tzinfo=dt.timezone.utc)
+                        hold_dt = hold_dt.replace(tzinfo=dt.UTC)
                     if hold_dt <= ref_now:
                         continue
                 except ValueError:
@@ -1781,7 +1781,7 @@ def process_dispatch_queue(
                     if is_new:
                         lw.writerow(["timestamp_utc", "to_email", "domain", "provider", "avg_ai_pct"])
                     lw.writerow([
-                        dt.datetime.now(dt.timezone.utc).isoformat(),
+                        dt.datetime.now(dt.UTC).isoformat(),
                         dest,
                         row["domain"],
                         provider,

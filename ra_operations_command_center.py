@@ -50,19 +50,17 @@ if str(_SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPT_DIR))
 
 import matplotlib
+
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-from matplotlib.patches import FancyBboxPatch
-
 import openpyxl
-from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
-from openpyxl.utils import get_column_letter
-
 from docx import Document
 from docx.enum.section import WD_ORIENT
 from docx.enum.table import WD_TABLE_ALIGNMENT
 from docx.shared import Inches, Pt, RGBColor
-
+from matplotlib.patches import FancyBboxPatch
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.utils import get_column_letter
 
 # ---------------------------------------------------------------------------
 # Spider-Web Multi-Industry Career & Repo Expansion Blueprint
@@ -247,7 +245,7 @@ def evaluate_ra_submission_state(state: dict[str, Any]) -> dict[str, Any]:
     avg_pkg_completeness = sum(p["completeness_pct"] for p in dept_delay_summary) / max(len(dept_delay_summary), 1)
     xchk_score = 100.0 * (xchk_pass + 0.5 * xchk_warn) / max(len(xchecks), 1)
     drift_score = 100.0 * (drift_ok + 0.5 * drift_reviews) / max(len(drift_items), 1)
-    overall_readiness_score = int(round(0.40 * avg_pkg_completeness + 0.35 * xchk_score + 0.25 * drift_score))
+    overall_readiness_score = round(0.40 * avg_pkg_completeness + 0.35 * xchk_score + 0.25 * drift_score)
 
     # 5. Automated Escalation Chasers (Removes Emotional/Political Friction for RA)
     escalation_chasers: list[dict[str, str]] = []
@@ -316,7 +314,10 @@ def evaluate_ra_submission_state(state: dict[str, Any]) -> dict[str, Any]:
 
 def generate_ra_dashboard_chart(report: dict[str, Any], out_png: Path, out_pdf: Path | None = None) -> None:
     try:
-        from editorial_renderer import build_ra_command_center_html, render_html_to_pdf_and_png
+        from editorial_renderer import (
+            build_ra_command_center_html,
+            render_html_to_pdf_and_png,
+        )
 
         html_doc = build_ra_command_center_html(report)
         if render_html_to_pdf_and_png(

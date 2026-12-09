@@ -42,11 +42,9 @@ zero fuzzing, zero authentication bypass, zero intrusive traffic.
 from __future__ import annotations
 
 import argparse
-import csv
 import datetime as dt
-import json
 import email.utils
-import os
+import json
 import re
 import socket
 import ssl
@@ -59,27 +57,22 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
+import matplotlib
 import requests
 from bs4 import BeautifulSoup
 
-import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-from matplotlib.patches import FancyBboxPatch
-
 import openpyxl
-from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
-from openpyxl.utils import get_column_letter
-
-import docx
 from docx import Document
 from docx.enum.section import WD_ORIENT
-from docx.enum.table import WD_ALIGN_VERTICAL, WD_TABLE_ALIGNMENT
-from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.enum.table import WD_TABLE_ALIGNMENT
 from docx.oxml import OxmlElement, parse_xml
 from docx.oxml.ns import nsdecls
 from docx.shared import Inches, Pt, RGBColor
-
+from matplotlib.patches import FancyBboxPatch
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.utils import get_column_letter
 
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -114,7 +107,7 @@ def normalize_domain_and_url(raw_target: str) -> tuple[str, str]:
         url = raw
     parsed = urllib.parse.urlparse(url)
     host = parsed.netloc.lower().split(":")[0]
-    base_domain = host[4:] if host.startswith("www.") else host
+    base_domain = host.removeprefix("www.")
     return base_domain, f"https://{host}"
 
 
@@ -270,19 +263,21 @@ def resolve_network_utc_now(headers_lower: dict[str, str] | None = None) -> dt.d
         try:
             parsed_dt = email.utils.parsedate_to_datetime(headers_lower["date"])
             if parsed_dt.tzinfo is None:
-                parsed_dt = parsed_dt.replace(tzinfo=dt.timezone.utc)
-            return parsed_dt.astimezone(dt.timezone.utc)
+                parsed_dt = parsed_dt.replace(tzinfo=dt.UTC)
+            return parsed_dt.astimezone(dt.UTC)
         except Exception:
             pass
-    return dt.datetime.now(dt.timezone.utc)
+    return dt.datetime.now(dt.UTC)
 
 
 def inspect_tls_certificate(hostname: str, port: int = 443, ref_now: dt.datetime | None = None) -> dict[str, Any]:
     """Inspect public TLS certificate expiration and protocol version."""
     ctx = ssl.create_default_context()
     try:
-        with socket.create_connection((hostname, port), timeout=8) as sock:
-            with ctx.wrap_socket(sock, server_hostname=hostname) as ssock:
+        with (
+            socket.create_connection((hostname, port), timeout=8) as sock,
+            ctx.wrap_socket(sock, server_hostname=hostname) as ssock,
+        ):
                 cert = ssock.getpeercert()
                 cipher = ssock.cipher()
                 tls_version = ssock.version()
@@ -290,9 +285,9 @@ def inspect_tls_certificate(hostname: str, port: int = 443, ref_now: dt.datetime
                 days_left = None
                 if not_after_str:
                     exp_dt = dt.datetime.strptime(not_after_str, "%b %d %H:%M:%S %Y %Z").replace(
-                        tzinfo=dt.timezone.utc
+                        tzinfo=dt.UTC
                     )
-                    now_dt = ref_now or dt.datetime.now(dt.timezone.utc)
+                    now_dt = ref_now or dt.datetime.now(dt.UTC)
                     days_left = (exp_dt - now_dt).days
                 issuer = dict(x[0] for x in cert.get("issuer", []))
                 return {
@@ -393,7 +388,7 @@ def run_domain_audit(target: str) -> dict[str, Any]:
             "RFC 7489 / Gmail & Yahoo Sender Mandate / FINMA Operational Risk",
         )
     else:
-        m_pol = re.search(r"\bp\s*=\s*([a-zA-Z]+)", dmarc_rec, re.I)
+        m_pol = re.search(r"\bp\s*=\s*([a-zA-Z]+)", dmarc_rec, re.IGNORECASE)
         policy = m_pol.group(1).lower() if m_pol else "none"
         if policy == "none":
             add_finding(
@@ -603,7 +598,7 @@ def run_domain_audit(target: str) -> dict[str, Any]:
     priv_links = [
         a.get("href", "")
         for a in soup.find_all("a", href=True)
-        if re.search(r"privac|datenschutz|confidentialit|data-protection|impressum|mentions-l", a.get_text(" ") + " " + a.get("href", ""), re.I)
+        if re.search(r"privac|datenschutz|confidentialit|data-protection|impressum|mentions-l", a.get_text(" ") + " " + a.get("href", ""), re.IGNORECASE)
     ]
     if priv_links:
         add_finding(
@@ -864,7 +859,7 @@ def run_domain_audit(target: str) -> dict[str, Any]:
         )
 
     # 4.3 Viewport Pinch-to-Zoom Accessibility
-    vp_meta = soup.find("meta", attrs={"name": re.compile(r"^viewport$", re.I)})
+    vp_meta = soup.find("meta", attrs={"name": re.compile(r"^viewport$", re.IGNORECASE)})
     vp_content = (vp_meta.get("content") or "").lower() if vp_meta else ""
     if "user-scalable=no" in vp_content or "maximum-scale=1" in vp_content.replace("1.0", "1"):
         add_finding(
@@ -918,7 +913,7 @@ def run_domain_audit(target: str) -> dict[str, Any]:
     # 5.1 Meta Description & Title
     title_el = soup.find("title")
     title_txt = title_el.get_text(" ", strip=True) if title_el else ""
-    desc_el = soup.find("meta", attrs={"name": re.compile(r"^description$", re.I)})
+    desc_el = soup.find("meta", attrs={"name": re.compile(r"^description$", re.IGNORECASE)})
     desc_txt = (desc_el.get("content") or "").strip() if desc_el else ""
     if title_txt and desc_txt:
         add_finding(
@@ -957,7 +952,7 @@ def run_domain_audit(target: str) -> dict[str, Any]:
         )
 
     # 5.3 Structured JSON-LD Schema.org Markup
-    jsonld_scripts = soup.find_all("script", attrs={"type": re.compile(r"application/ld\+json", re.I)})
+    jsonld_scripts = soup.find_all("script", attrs={"type": re.compile(r"application/ld\+json", re.IGNORECASE)})
     if jsonld_scripts:
         add_finding(
             "SEO-03", P5, "Schema.org JSON-LD Structured Data (AI Entity Graph)", "PASS", "LOW", 4,
@@ -1009,7 +1004,7 @@ def run_domain_audit(target: str) -> dict[str, Any]:
         f["weight"] if f["status"] == "PASS" else (f["weight"] * 0.4 if f["status"] == "WARN" else 0.0)
         for f in findings
     )
-    overall_score = int(round(100.0 * earned_weight / max(total_weight, 1)))
+    overall_score = round(100.0 * earned_weight / max(total_weight, 1))
 
     if overall_score >= 88:
         grade = "A"
@@ -1032,7 +1027,7 @@ def run_domain_audit(target: str) -> dict[str, Any]:
             for f in p_items
         )
         pillar_scores[p] = {
-            "score": int(round(100.0 * pe / max(pw, 1))),
+            "score": round(100.0 * pe / max(pw, 1)),
             "pass": sum(1 for f in p_items if f["status"] == "PASS"),
             "warn": sum(1 for f in p_items if f["status"] == "WARN"),
             "fail": sum(1 for f in p_items if f["status"] == "FAIL"),
@@ -1068,9 +1063,15 @@ def generate_visual_scorecard(audit: dict[str, Any], png_path: Path, pdf_path: P
     """Render an executive Swiss-editorial 1-page posture briefing (.png & .pdf)."""
     try:
         try:
-            from .editorial_renderer import build_client_brief_html, render_html_to_pdf_and_png
+            from .editorial_renderer import (
+                build_client_brief_html,
+                render_html_to_pdf_and_png,
+            )
         except ImportError:
-            from editorial_renderer import build_client_brief_html, render_html_to_pdf_and_png
+            from editorial_renderer import (
+                build_client_brief_html,
+                render_html_to_pdf_and_png,
+            )
 
         html_doc = build_client_brief_html(audit)
         if render_html_to_pdf_and_png(
@@ -1331,14 +1332,22 @@ def generate_word_audit_report(audit: dict[str, Any], out_path: Path) -> None:
 def _load_legal_helpers():
     """Load `legal_terms` from local or sibling suite repo, with standalone fallback."""
     try:
-        from legal_terms import append_terms_section_docx, append_terms_to_readme_xlsx, render_terms_txt
+        from legal_terms import (
+            append_terms_section_docx,
+            append_terms_to_readme_xlsx,
+            render_terms_txt,
+        )
         return append_terms_section_docx, append_terms_to_readme_xlsx, render_terms_txt
     except ImportError:
         sibling = Path(__file__).resolve().parent.parent / "medtech-regulatory-compliance-suite"
         if sibling.is_dir() and str(sibling) not in sys.path:
             sys.path.insert(0, str(sibling))
             try:
-                from legal_terms import append_terms_section_docx, append_terms_to_readme_xlsx, render_terms_txt
+                from legal_terms import (
+                    append_terms_section_docx,
+                    append_terms_to_readme_xlsx,
+                    render_terms_txt,
+                )
                 return append_terms_section_docx, append_terms_to_readme_xlsx, render_terms_txt
             except ImportError:
                 pass
@@ -1501,7 +1510,7 @@ add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment
 """
     (cfg_dir / "nginx_security_headers.conf").write_text(nginx_txt, encoding="utf-8")
 
-    mta_sts_id = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT000000")
+    mta_sts_id = dt.datetime.now(dt.UTC).strftime("%Y%m%dT000000")
     dns_txt = f"""# Recommended DNS Anti-Spoofing, Mail Transport & CAA Records for {dom}
 _dmarc.{dom}.     3600 IN TXT "v=DMARC1; p=quarantine; rua=mailto:postmaster@{dom}; adkim=r; aspf=r;"
 {dom}.            3600 IN CAA 0 issue "letsencrypt.org"

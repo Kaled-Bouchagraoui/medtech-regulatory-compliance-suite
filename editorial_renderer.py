@@ -55,7 +55,7 @@ def _resolve_footer_domain(payload: dict[str, Any] | None = None) -> str:
                     continue
     if not cand or "kaledbouchagraoui7-bot" in cand.lower():
         return ""
-    return re.sub(r"^https?://", "", cand, flags=re.I).strip().rstrip("/")
+    return re.sub(r"^https?://", "", cand, flags=re.IGNORECASE).strip().rstrip("/")
 
 _SENTINEL_HEADER_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="20 25 360 360" width="46" height="46" role="img" aria-label="Sentinel mark">
 <defs>
@@ -555,7 +555,7 @@ def build_ra_command_center_html(report: dict[str, Any]) -> str:
         return f"{val} {singular if val == 1 else plural}"
 
     sub_id = html.escape(str(report.get("submission_id", "")))
-    prod = html.escape(str(report.get("product_name", "")))
+    html.escape(str(report.get("product_name", "")))
     verdict = html.escape(str(report.get("gate_decision", "")))
     readiness = int(report.get("overall_readiness_score", 0))
     crl_risk = int(report.get("crl_probability_pct", 0))

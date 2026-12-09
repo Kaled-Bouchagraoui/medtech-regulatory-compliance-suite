@@ -42,24 +42,20 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
+import matplotlib
 import requests
 
-import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-from matplotlib.patches import FancyBboxPatch
-
 import openpyxl
-from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
-from openpyxl.utils import get_column_letter
-
 from docx import Document
 from docx.enum.section import WD_ORIENT
 from docx.enum.table import WD_TABLE_ALIGNMENT
 from docx.oxml import OxmlElement, parse_xml
 from docx.oxml.ns import nsdecls
 from docx.shared import Inches, Pt, RGBColor
-
+from matplotlib.patches import FancyBboxPatch
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 
 USER_AGENT = "MedTech-PMS-Surveillance-Monitor/1.0 (Regulatory QA Automation)"
 
@@ -216,7 +212,7 @@ def fetch_live_pms_dataset(
         "project_slug": slug,
         "device_category": f"{device_term} ({condition_term})",
         "eu_mdr_class": eu_mdr_class,
-        "search_window": f"Live API Snapshot ({dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%d UTC')})",
+        "search_window": f"Live API Snapshot ({dt.datetime.now(dt.UTC).strftime('%Y-%m-%d UTC')})",
         "is_fictional_sample": False,
         "maude_summary": {
             "total_events_analyzed": total_events,
@@ -342,7 +338,7 @@ def _resolve_footer_domain(data: dict[str, Any] | None = None) -> str:
                     continue
     if not cand or "kaledbouchagraoui7-bot" in cand.lower():
         return ""
-    return re.sub(r"^https?://", "", cand, flags=re.I).strip().rstrip("/")
+    return re.sub(r"^https?://", "", cand, flags=re.IGNORECASE).strip().rstrip("/")
 
 
 def generate_pms_dashboard(data: dict[str, Any], png_path: Path, pdf_path: Path) -> None:
@@ -424,14 +420,14 @@ def generate_pms_dashboard(data: dict[str, Any], png_path: Path, pdf_path: Path)
         ax.text(
             10.50, 5.56, sp_txt,
             ha="right", va="top", fontsize=7.0, fontweight="bold", color=sp_fg,
-            bbox=dict(boxstyle="round,pad=0.22", facecolor=sp_bg, edgecolor=sp_edge, linewidth=0.9),
+            bbox={"boxstyle": "round,pad=0.22", "facecolor": sp_bg, "edgecolor": sp_edge, "linewidth": 0.9},
             zorder=5,
         )
     elif monthly_trend:
         ax.text(
             10.50, 5.56, f"Trend Baseline Stable ({len(monthly_trend)} mo)",
             ha="right", va="top", fontsize=7.0, fontweight="bold", color="#0F766E",
-            bbox=dict(boxstyle="round,pad=0.22", facecolor="#ECFDF5", edgecolor="#A7F3D0", linewidth=0.8),
+            bbox={"boxstyle": "round,pad=0.22", "facecolor": "#ECFDF5", "edgecolor": "#A7F3D0", "linewidth": 0.8},
             zorder=5,
         )
 
@@ -645,7 +641,11 @@ def _load_pms_legal_helpers():
         if cand.is_dir() and str(cand) not in sys.path:
             sys.path.insert(0, str(cand))
     try:
-        from legal_terms import append_terms_section_docx, append_terms_to_readme_xlsx, render_terms_txt
+        from legal_terms import (
+            append_terms_section_docx,
+            append_terms_to_readme_xlsx,
+            render_terms_txt,
+        )
         return append_terms_section_docx, append_terms_to_readme_xlsx, render_terms_txt
     except ImportError:
         pass

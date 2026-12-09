@@ -201,6 +201,7 @@ def build_unified_medtech_dossier(
 
     # 3. Generate Unified Executive Brief (.docx) & Terms Bundle
     import json
+
     from legal_terms import render_terms_txt
 
     cfg_data = json.loads(Path(config_json).read_text(encoding="utf-8"))

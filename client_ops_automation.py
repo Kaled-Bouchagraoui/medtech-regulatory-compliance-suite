@@ -27,7 +27,7 @@ import shutil
 import subprocess
 import sys
 import zipfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -89,7 +89,7 @@ POSITIVE_REPLY_RE = re.compile(
     r"\b(yes|interested|send|share|price|quote|invoice|stripe|proceed|let'?s do|"
     r"can you|how much|more info|sounds good|go ahead|happy to|please send|d'accord|"
     r"oui|intéressé|interesse|devis|tarif|ja|gerne|angebot|kosten)\b",
-    re.I,
+    re.IGNORECASE,
 )
 
 
@@ -121,6 +121,7 @@ def _run_gmail_cli(args: list[str]) -> str:
     env.pop("AGY_UNATTENDED", None)
     res = subprocess.run(
         [_gmail_bin_path(), *args],
+        check=False,
         env=env,
         capture_output=True,
         text=True,
@@ -176,7 +177,7 @@ def upsert_engagement(
 ) -> dict[str, Any]:
     rows = load_engagements(engagements_json)
     eid = record["engagement_id"]
-    now_iso = datetime.now(timezone.utc).isoformat()
+    now_iso = datetime.now(UTC).isoformat()
     record["updated_at"] = now_iso
     if not record.get("created_at"):
         record["created_at"] = now_iso
@@ -223,10 +224,9 @@ def create_engagement(
     existing = load_engagements(engagements_json)
 
     dom_clean = re.sub(r"^https?://", "", (domain or "").strip().lower()).split("/", 1)[0]
-    if dom_clean.startswith("www."):
-        dom_clean = dom_clean[4:]
+    dom_clean = dom_clean.removeprefix("www.")
     slug = _slugify(dom_clean or company, 24)
-    date_tag = datetime.now(timezone.utc).strftime("%Y%m%d")
+    date_tag = datetime.now(UTC).strftime("%Y%m%d")
     seq = sum(1 for r in existing if slug in str(r.get("engagement_id", "")).lower()) + 1
     eid = f"ENG-{date_tag}-{slug}-{seq:02d}".upper()
 
@@ -244,8 +244,8 @@ def create_engagement(
 
     rec = {
         "engagement_id": eid,
-        "created_at": datetime.now(timezone.utc).isoformat(),
-        "updated_at": datetime.now(timezone.utc).isoformat(),
+        "created_at": datetime.now(UTC).isoformat(),
+        "updated_at": datetime.now(UTC).isoformat(),
         "company": (company or dom_clean or "Client").strip(),
         "domain": dom_clean,
         "contact_email": (contact_email or "").strip().lower(),
@@ -312,48 +312,48 @@ def resolve_payment_block(
 def _track_deliverables_and_inputs(track: str, domain: str) -> tuple[str, str]:
     if track == "sentinel_compliance":
         return (
-            "1) Executive Word (.docx) Audit & Remediation Dossier across all 25 passive controls; "
+            ("1) Executive Word (.docx) Audit & Remediation Dossier across all 25 passive controls; "
             "2) 4-Sheet Filterable Excel Risk Register (.xlsx); "
             "3) 300-DPI Executive Scorecard (.png & .pdf); "
             "4) Ready-to-deploy DNS (DMARC/SPF/CAA) & HTTP Security Header configs (Nginx / Cloudflare / Apache); "
-            "5) One complimentary verification re-scan within 14 days of deployment.",
-            f"Please confirm: (a) legal authorization to passively scan {domain} and its public DNS/headers, "
-            "and (b) your billing entity name + VAT/registration number (if applicable) for your Tiime PDF invoice.",
+            "5) One complimentary verification re-scan within 14 days of deployment."),
+            (f"Please confirm: (a) legal authorization to passively scan {domain} and its public DNS/headers, "
+            "and (b) your billing entity name + VAT/registration number (if applicable) for your Tiime PDF invoice."),
         )
     if track == "pms_openfda_psur":
         return (
-            "1) Landscape Word (.docx) EU MDR Art. 83-86 / MDCG 2022-21 PSUR Surveillance Draft; "
+            ("1) Landscape Word (.docx) EU MDR Art. 83-86 / MDCG 2022-21 PSUR Surveillance Draft; "
             "2) 4-Sheet Filterable Excel PMS Workbook (.xlsx) linking MAUDE trends, 510(k)/Recalls, and clickable ClinicalTrials.gov NCT records; "
             "3) 300-DPI Visual Safety & Trial Dashboard (.png & .pdf); "
-            "4) ALCOA+ SHA-256 Query Provenance Manifest.",
-            "Please confirm: (a) target device name / FDA product code(s) / predicate keywords and date range, "
-            "and (b) billing entity details for your Tiime invoice.",
+            "4) ALCOA+ SHA-256 Query Provenance Manifest."),
+            ("Please confirm: (a) target device name / FDA product code(s) / predicate keywords and date range, "
+            "and (b) billing entity details for your Tiime invoice."),
         )
     if track == "clinical_lit_prisma":
         return (
-            "1) Vancouver-Cited Landscape Word Evidence Table (.docx); "
+            ("1) Vancouver-Cited Landscape Word Evidence Table (.docx); "
             "2) 4-Sheet Filterable Excel Screening Matrix (.xlsx) with clickable DOIs, COUNTIFS formulas, and soft amber QA verification highlights; "
             "3) 300-DPI Print-Ready PRISMA 2020 Flow Diagram (.png & .pdf) with verified conservation math; "
-            "4) Optional ICH E6/E9 Cohort Table 1 & RefSeq QC annex + ALCOA+ SHA-256 Provenance Manifest.",
-            "Please confirm: (a) search keywords / PICO criteria or your CSV screening export + recency window, "
-            "and (b) billing entity details for your Tiime invoice.",
+            "4) Optional ICH E6/E9 Cohort Table 1 & RefSeq QC annex + ALCOA+ SHA-256 Provenance Manifest."),
+            ("Please confirm: (a) search keywords / PICO criteria or your CSV screening export + recency window, "
+            "and (b) billing entity details for your Tiime invoice."),
         )
     if track == "ra_command_center":
         return (
-            "1) Statutory Gatekeeper & Delay Attribution Brief (.docx); "
+            ("1) Statutory Gatekeeper & Delay Attribution Brief (.docx); "
             "2) 6-Sheet eCTD M1-M5 Cross-Check, Upstream SLA Attribution & Guidance Drift Workbook (.xlsx); "
             "3) 300-DPI 4-Panel Operations Dashboard (.png & .pdf); "
-            "4) ALCOA+ SHA-256 Telemetry & Provenance Bundle.",
-            "Please confirm: (a) target regulatory pathway (eCTD / EU MDR / IVDR) and department SLA dates, "
-            "and (b) billing entity details for your Tiime invoice.",
+            "4) ALCOA+ SHA-256 Telemetry & Provenance Bundle."),
+            ("Please confirm: (a) target regulatory pathway (eCTD / EU MDR / IVDR) and department SLA dates, "
+            "and (b) billing entity details for your Tiime invoice."),
         )
     return (
-        "1) 00_Unified_Executive_Brief.docx linking technical posture and clinical evidence; "
+        ("1) 00_Unified_Executive_Brief.docx linking technical posture and clinical evidence; "
         "2) 01_Digital_Compliance_Audit/ (Word, 4-sheet Excel, 300-DPI Scorecard, IT/DNS fixes); "
         "3) 02_Clinical_PRISMA_Pilot/ (Vancouver Word, 4-sheet Excel, 300-DPI PRISMA 2020 diagram); "
-        "4) ALCOA+ SHA-256 Provenance Manifest & signed QA Checklist.",
-        f"Please confirm: (a) authorized target domain ({domain}) + literature PICO/device terms, "
-        "and (b) billing entity details for your Tiime invoice.",
+        "4) ALCOA+ SHA-256 Provenance Manifest & signed QA Checklist."),
+        (f"Please confirm: (a) authorized target domain ({domain}) + literature PICO/device terms, "
+        "and (b) billing entity details for your Tiime invoice."),
     )
 
 
@@ -682,7 +682,7 @@ def _curated_to_pilot_csv(
         "indication": indication,
         "search_string": epmc_query,
         "databases_searched": {"Europe PMC / PubMed": len(normalized_records)},
-        "date_of_search": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+        "date_of_search": datetime.now(UTC).strftime("%Y-%m-%d"),
         "duplicates_removed_count": int(duplicates_removed),
         "is_fictional_sample": False,
     }
@@ -715,7 +715,7 @@ def _build_manifest_and_refresh_zip(
         "company": eng["company"],
         "domain": eng["domain"],
         "track": eng["track"],
-        "generated_at_utc": datetime.now(timezone.utc).isoformat(),
+        "generated_at_utc": datetime.now(UTC).isoformat(),
         "terms_version": TERMS_VERSION,
         "qa_passed": qa_res["passed"],
         "qa_checks": qa_res["checks"],
@@ -760,7 +760,7 @@ def _build_manifest_and_refresh_zip(
     if primary_zip and primary_zip.exists():
         with zipfile.ZipFile(primary_zip, "a", compression=zipfile.ZIP_DEFLATED) as zf:
             existing_names = set(zf.namelist())
-            root_prefix = sorted(existing_names)[0].split("/")[0] if existing_names else _slugify(eng["domain"])
+            root_prefix = min(existing_names).split("/")[0] if existing_names else _slugify(eng["domain"])
             for extra_p in (manifest_json, checklist_md):
                 arc = f"{root_prefix}/{extra_p.name}"
                 if arc not in existing_names:
@@ -867,7 +867,7 @@ def run_delivery_for_engagement(
                 lit_mod = importlib.util.module_from_spec(spec)
                 spec.loader.exec_module(lit_mod)
                 raw_recs, _ = lit_mod.europepmc_fetch(eng["epmc_query"], max_records=25)
-                kept, normalized_all, stats = lit_mod.curate(raw_recs, years=5, max_records=20)
+                _kept, normalized_all, stats = lit_mod.curate(raw_recs, years=5, max_records=20)
                 rec_csv = eng_dir / "qa" / "live_records.csv"
                 cfg_json = eng_dir / "qa" / "live_config.json"
                 _curated_to_pilot_csv(

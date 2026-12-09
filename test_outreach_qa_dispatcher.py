@@ -342,7 +342,7 @@ class TestOutreachQADispatcher(unittest.TestCase):
         self.assertEqual(is_email_suppressed("alt@bad.fr", "bad.fr", {}, {"only@bad.fr": "BOUNCE"}), (False, ""))
 
         # Primary vs follow-up 24h breakdown counter
-        now_ts = dt.datetime(2026, 11, 12, 10, 0, tzinfo=dt.timezone.utc)
+        now_ts = dt.datetime(2026, 11, 12, 10, 0, tzinfo=dt.UTC)
         ledger = self.temp_dir / "sent_ledger.csv"
         master = self.temp_dir / "outreach_master_status.csv"
         ledger.write_text(

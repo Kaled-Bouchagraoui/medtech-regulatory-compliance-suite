@@ -2,6 +2,7 @@
 """Generate a synthetic Unified MedTech & CRO Compliance Dossier in examples/ for public repository showcase."""
 
 from pathlib import Path
+
 from medtech_suite import build_unified_medtech_dossier
 
 
