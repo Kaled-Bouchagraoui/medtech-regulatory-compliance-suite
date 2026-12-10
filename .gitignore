@@ -40,5 +40,6 @@ test_sniper_outreach_deck.py
 !records.csv
 *dashboard*.html
 *.log
+data/cache/
 
 

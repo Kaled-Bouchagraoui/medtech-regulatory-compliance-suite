@@ -2,6 +2,15 @@
 
 All notable changes to this project are documented in this file.
 
+## [1.2.0] - 2026-12-10
+
+### Added
+- **Real CDISC Pilot 01 SDTM (.xpt) Validation & RBM Runner (`src/clinical_trials/cdisc_pilot_runner.py`):**
+  - Downloads and caches (in gitignored `data/cache/`) the official public CDISC SDTM/ADaM Pilot Project (`CDISCPILOT01`, Study `900172`, zero PHI) `.xpt` datasets (`dm.xpt`: `306` subjects, `ae.xpt`: `1,191` adverse events, `vs.xpt`: `29,643` vital signs, `ds.xpt`: `596` disposition records) and decodes SAS XPORT byte columns to UTF-8 strings.
+  - Runs `cdisc_sdtm_validator.py` (`SDTM-001`..`SDTM-008`, `6/8` rules passing on raw public pilot data) and `ich_e6r3_rbm.py` site-risk analytics across `17` clinical sites.
+  - Exports `output/clinical_trials_run/cdisc_pilot_validation_report.json` and 300-DPI `output/clinical_trials_run/cdisc_pilot01_sdtm_rbm.png` / `.svg`.
+- **Offline Tests (`tests/test_cdisc_pilot_runner.py`):** Added `tmp_path`-isolated offline unit & integration tests using synthetic DataFrame/XPT fixtures.
+
 ## [1.1.0] - 2026-12-10
 
 ### Added
