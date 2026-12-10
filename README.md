@@ -6,7 +6,7 @@
 
 [![CI](https://github.com/kaledbouchagraoui7-bot/medtech-regulatory-compliance-suite/actions/workflows/ci.yml/badge.svg)](https://github.com/kaledbouchagraoui7-bot/medtech-regulatory-compliance-suite/actions/workflows/ci.yml) [![DOI](https://zenodo.org/badge/1451775118.svg)](https://doi.org/10.5281/zenodo.24256656)
 
-**Open-source Python CLI combining (1) EU MDR 2017/745 technical compliance & PRISMA 2020 mechanical prep, (2) openFDA MAUDE & ClinicalTrials.gov post-market surveillance (`pms_monitor/`), and (3) passive DNS/HTTP privacy checks (`57+` pytest tests).**
+**Open-source Python CLI & quantitative regulatory toolkit combining (1) EU MDR 2017/745 technical compliance & PRISMA 2020 mechanical prep, (2) openFDA MAUDE & ClinicalTrials.gov post-market surveillance (`pms_monitor/`), (3) CDISC SDTM validation (`SDTM-001`..`SDTM-008`), ICH E6(R3) Risk-Based Monitoring, and SciPy-free Weibull survival/power simulation (`src/clinical_trials/`), and (4) passive DNS/HTTP privacy checks.**
 
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://opensource.org/licenses/MIT)
@@ -35,6 +35,7 @@ This repository combines both engines into a single CLI orchestrator ([`medtech_
 | **Engine B: Clinical PRISMA 2020 Generator** | [`pilot_package_generator.py`](pilot_package_generator.py) | Strict mathematical PRISMA 2020 conservation accounting (`Identified - Duplicates = Screened = Excluded + Assessed`), automatic Vancouver reference formatting, and missing-DOI/conclusion QA flagging. | • `evidence_table.docx` (Landscape Word)<br>• `literature_screening.xlsx` (4 sheets)<br>• `prisma_flow_diagram.png` & `.pdf` (300 DPI) |
 | **Engine C: RA Operations Command Center & Multi-Vertical Adapter** | [`ra_operations_command_center.py`](ra_operations_command_center.py) | Operationalizes 5 core Regulatory Affairs safeguards: (1) **Upstream SLA & Attribution Ledger** (tracking R&D/CMC/Clinical handoff deltas vs. RA review time), (2) **Multi-Agency Guidance Drift Radar** (FDA/EMA/MHRA/ICH/Swissmedic), (3) **Neutral Statutory Hold Certificate** (objective readiness scoring), (4) **Automated eCTD M1–M5 Cross-Check Linter** (catching N-count/lot/shelf-life discrepancies), and (5) **Workload Guardrail + Multi-Vertical Adapter** (`medtech_ra`, `ai_governance`, `fintech_dora`, `esg_csrd`). | • `<slug>_ra_command_brief.docx` (Landscape)<br>• `<slug>_ectd_crosscheck_and_sla.xlsx` (6 sheets)<br>• `<slug>_ra_control_dashboard.png` & `.pdf` (300 DPI)<br>• `<slug>_ra_command_package.zip` |
 | **Engine D: Post-Market Surveillance (openFDA MAUDE & ClinicalTrials.gov v2)** | [`pms_monitor/pms_monitor.py`](pms_monitor/pms_monitor.py) | Queries public FDA MAUDE adverse-event counts, recalls, 510(k) clearances, and ClinicalTrials.gov v2 PMCF/competitor studies with monthly rolling Z-score signal flags for PRRC review (raw counts, not incidence rates). | • `<slug>_psur_safety_report.docx` (Landscape)<br>• `<slug>_pms_surveillance_workbook.xlsx` (4 sheets)<br>• `<slug>_pms_dashboard.png` & `.pdf` (300 DPI)<br>• `<slug>_pms_dossier.zip` |
+| **Engine E: Clinical Trials SDTM, ICH E6(R3) RBM & Survival Simulator** | [`src/clinical_trials/`](src/clinical_trials/__init__.py) | Validates synthetic/tabular CDISC SDTM domains (`DM`/`AE`/`VS`/`LB`, rules `SDTM-001`..`SDTM-008`), evaluates ICH E6(R3) QTLs/KRIs (`GREEN`/`AMBER`/`RED` site risk classification with root-cause flags), and runs a SciPy-free two-arm Weibull/exponential survival & Monte Carlo power simulation (Kaplan-Meier, exact `math.erfc` log-rank test, Mantel-Haenszel HR + 95% CI). | • `clinical_trial_metrics.json`<br>• `clinical_trial_survival_power.png` & `.svg` (300 DPI)<br>• `sdtm_qa_audit_report.json` & `.md`<br>• `ich_e6r3_rbm_report.json` & `.md` |
 | **Combined Orchestrator** | [`medtech_suite.py`](medtech_suite.py) | Runs digital compliance, clinical PRISMA synthesis, RA operations, and PMS surveillance workflows from a unified package. | • `00_Unified_Executive_Brief.docx`<br>• `01_Digital_Compliance_Audit/`<br>• `02_Clinical_PRISMA_Pilot/`<br>• `<slug>_unified_medtech_dossier.zip` |
 
 ---
@@ -77,10 +78,20 @@ python outreach_qa_dispatcher.py --manifest manifest.csv --dispatch smtp --provi
 
 *(Note: Official REST API detectors `GPTZERO_API_KEY` and `SAPLING_API_KEY` are queried automatically alongside the 4 local stylometric detectors whenever configured in environment variables.)*
 
-### 5. Run the Automated Test Suite
+### 5. Run the Clinical Trials SDTM, ICH E6(R3) RBM & Survival Benchmark (`src/clinical_trials/`)
+
+Generates synthetic CDISC SDTM validation (`SDTM-001`..`SDTM-008`), ICH E6(R3) 12-site RBM monitoring (`GREEN`/`AMBER`/`RED` classification), and a two-arm Weibull RCT survival + Monte Carlo power simulation (`N=240`, true `HR=0.60` -> `MH HR=0.619`, `95% CI 0.440–0.871`, two-sided log-rank `p=0.005411`, empirical power `84.0%`):
 
 ```bash
-python -m unittest discover -p "test_*.py" -v
+PYTHONPATH=. python -m src.clinical_trials --output-dir output/clinical_trials_run --n-total 240 --hr 0.60 --n-sims 300
+```
+
+*(All cohorts generated by `src/clinical_trials/` are strictly synthetic benchmarks containing zero PHI.)*
+
+### 6. Run the Automated Test Suite
+
+```bash
+PYTHONPATH=.:pms_monitor pytest -q
 ```
 
 ---

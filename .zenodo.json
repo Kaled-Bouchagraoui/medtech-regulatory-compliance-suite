@@ -1,0 +1,23 @@
+{
+  "title": "Unified MedTech Regulatory, Clinical Trials & Post-Market Surveillance Compliance Suite",
+  "version": "1.1.0",
+  "license": "MIT",
+  "upload_type": "software",
+  "description": "Open-source Python CLI and quantitative regulatory suite combining EU MDR 2017/745 technical compliance, PRISMA 2020 clinical evidence synthesis, openFDA MAUDE & ClinicalTrials.gov post-market surveillance, CDISC SDTM dataset validation (SDTM-001..SDTM-008), ICH E6(R3) Risk-Based Monitoring (QTLs/KRIs), and SciPy-free two-arm Weibull/exponential survival & Monte Carlo trial power simulation.",
+  "creators": [
+    {
+      "name": "Bouchagraoui, Kaled"
+    }
+  ],
+  "keywords": [
+    "medtech",
+    "regulatory-affairs",
+    "eu-mdr",
+    "cdisc-sdtm",
+    "ich-e6-r3",
+    "risk-based-monitoring",
+    "survival-analysis",
+    "post-market-surveillance",
+    "prisma-2020"
+  ]
+}
