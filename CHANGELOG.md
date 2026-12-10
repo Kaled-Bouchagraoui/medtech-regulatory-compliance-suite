@@ -2,6 +2,21 @@
 
 All notable changes to this project are documented in this file.
 
+## [1.3.0] - 2026-12-10
+
+### Added
+- **ICH E6(R3) / ISO 9001 QMS & CAPA Governance Engine (`src/clinical_trials/qms_capa_engine.py`):**
+  - Supports `Minor`, `Major`, and `Critical` deviations, structured `5-Whys` + 6M Ishikawa RCA, CAPA plans, and effectiveness-check schedules.
+  - Enforces strict fail-closed separation between automated states (`DRAFTED`, `RCA_COMPLETE`, `PENDING_QA_APPROVAL`) and human-only regulated closure (`APPROVED_CLOSED` requires explicit `HumanSignatory` metadata; automated actors fail closed with `GovernanceError`).
+- **GAMP 5 CSV/CSQ RTM & 4-State Qualification Engine (`src/clinical_trials/csv_csq_engine.py`):**
+  - Implements GAMP 5 categories (`Cat 1`, `Cat 3`, `Cat 4`, `Cat 5`), Risk Priority Matrix (`Severity x Probability x Detectability`), and full `URS -> FS/DS -> IQ/OQ/PQ` Requirements Traceability Matrix.
+  - Enforces 4 qualification states (`DOCUMENT_GENERATED`, `TEST_EXECUTED`, `TEST_PASSED`, `SYSTEM_QUALIFIED`), requiring `100%` critical-URS RTM coverage and explicit human QA release sign-off for `SYSTEM_QUALIFIED`.
+- **21 CFR Part 11 / EU GMP Annex 11 / ALCOA+ Verifier (`src/clinical_trials/alcoa_part11_verifier.py`):**
+  - Scores electronic clinical records across all 9 ALCOA+ attributes (`Attributable`, `Legible`, `Contemporaneous`, `Original`, `Accurate`, `Complete`, `Consistent`, `Enduring`, `Available`).
+  - Builds and verifies tamper-evident SHA-256 hash-chained audit trails (detecting altered hashes, broken links, deleted sequences, backdating, missing attribution, and unsigned/impersonated regulated e-signatures).
+- **Deterministic Benchmark Runner & 300-DPI Figure (`src/clinical_trials/qms_csv_alcoa_runner.py`):**
+  - Exports `output/clinical_trials_run/qms_csv_alcoa_metrics.json` and 300-DPI `output/clinical_trials_run/qms_csv_alcoa_readiness.{png,svg}` plus isolated offline unit tests in `tests/test_qms_csv_alcoa.py`.
+
 ## [1.2.1] - 2026-12-10
 
 ### Fixed
