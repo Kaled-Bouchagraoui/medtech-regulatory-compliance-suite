@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -766,6 +767,174 @@ def run_clinical_trials_benchmark(
         "rbm_json": rbm_files["json"],
         "rbm_md": rbm_files["md"],
         "metrics": metrics_payload,
+    }
+
+
+def _parse_sdtm_date(val: Any) -> datetime | None:
+    """Parse an ISO-8601 SDTM date string (YYYY-MM-DD...) to datetime, returning None if partial/empty."""
+    if val is None:
+        return None
+    s = str(val).strip()
+    if len(s) < 10 or s.lower() in {"nan", "nat", "none"}:
+        return None
+    try:
+        return datetime.strptime(s[:10], "%Y-%m-%d")
+    except ValueError:
+        return None
+
+
+def analyze_real_cdisc_pilot_survival(
+    dm_df: Any,
+    ds_df: Any,
+    ae_df: Any | None = None,
+    n_power_sims: int = 120,
+    seed: int = 42,
+) -> dict[str, Any]:
+    """Compute real-data Kaplan-Meier time-to-discontinuation curves, two-sided log-rank tests,
+    and Mantel-Haenszel hazard ratios directly on CDISC Pilot 01 treatment arms
+    (Placebo vs Xanomeline Low Dose vs Xanomeline High Dose) alongside empirical power curves.
+
+    Event definition:
+        event = 1 for early discontinuation (DSDECOD != 'COMPLETED', e.g., ADVERSE EVENT,
+        WITHDRAWAL BY SUBJECT, PROTOCOL VIOLATION, DEATH, LACK OF EFFICACY, SPONSOR TERMINATION);
+        event = 0 (right-censored) for study completers (DSDECOD == 'COMPLETED').
+    """
+    arm_canonical = {
+        "PBO": "Placebo",
+        "PLACEBO": "Placebo",
+        "XAN_LO": "Xanomeline Low Dose",
+        "XANOMELINE LOW DOSE": "Xanomeline Low Dose",
+        "XAN_HI": "Xanomeline High Dose",
+        "XANOMELINE HIGH DOSE": "Xanomeline High Dose",
+    }
+
+    # Map disposition event per USUBJID from DS
+    disp_map: dict[str, dict[str, Any]] = {}
+    if ds_df is not None and len(ds_df) > 0 and "USUBJID" in ds_df.columns:
+        for _, row in ds_df.iterrows():
+            dscat = str(row.get("DSCAT", "")).strip().upper()
+            if dscat and dscat != "DISPOSITION EVENT":
+                continue
+            usubj = str(row.get("USUBJID", "")).strip()
+            if not usubj:
+                continue
+            disp_map[usubj] = {
+                "dsdecod": str(row.get("DSDECOD", "")).strip().upper(),
+                "dsstdtc": row.get("DSSTDTC", ""),
+                "dsstdy": row.get("DSSTDY", None),
+            }
+
+    # Optional AE count per subject for context
+    ae_counts_by_subj: dict[str, int] = {}
+    if ae_df is not None and len(ae_df) > 0 and "USUBJID" in ae_df.columns:
+        for usubj in ae_df["USUBJID"].astype(str).str.strip():
+            ae_counts_by_subj[usubj] = ae_counts_by_subj.get(usubj, 0) + 1
+
+    records: list[dict[str, Any]] = []
+    for _, row in dm_df.iterrows():
+        armcd_raw = str(row.get("ARMCD", "")).strip().upper()
+        arm_raw = str(row.get("ARM", "")).strip().upper()
+        arm_label = arm_canonical.get(armcd_raw) or arm_canonical.get(arm_raw)
+        if arm_label is None:
+            continue  # Exclude Screen Failure / unrandomized subjects
+
+        usubj = str(row.get("USUBJID", "")).strip()
+        disp = disp_map.get(usubj, {})
+        dsdecod = disp.get("dsdecod", "")
+
+        start_dt = _parse_sdtm_date(row.get("RFSTDTC")) or _parse_sdtm_date(row.get("RFXSTDTC"))
+        end_dt = (
+            _parse_sdtm_date(disp.get("dsstdtc"))
+            or _parse_sdtm_date(row.get("RFENDTC"))
+            or _parse_sdtm_date(row.get("RFXENDTC"))
+        )
+
+        days: float | None = None
+        if start_dt is not None and end_dt is not None:
+            days = float(max(1, (end_dt - start_dt).days + 1))
+        else:
+            raw_dy = disp.get("dsstdy")
+            try:
+                if raw_dy is not None and not math.isnan(float(raw_dy)):
+                    days = float(max(1.0, float(raw_dy)))
+            except (TypeError, ValueError):
+                days = None
+
+        if days is None:
+            continue
+
+        # Event = 1 if early discontinuation; 0 if completed
+        event = 0 if dsdecod == "COMPLETED" else 1
+        records.append(
+            {
+                "usubj": usubj,
+                "arm": arm_label,
+                "time_days": days,
+                "event": event,
+                "dsdecod": dsdecod or "UNKNOWN",
+                "ae_count": ae_counts_by_subj.get(usubj, 0),
+            }
+        )
+
+    arm_order = ("Placebo", "Xanomeline Low Dose", "Xanomeline High Dose")
+    at_risk_ticks = (0.0, 30.0, 60.0, 90.0, 120.0, 150.0, 180.0)
+    arm_km: dict[str, dict[str, Any]] = {}
+    arm_summary: dict[str, dict[str, Any]] = {}
+
+    for arm_name in arm_order:
+        sub = [r for r in records if r["arm"] == arm_name]
+        if not sub:
+            continue
+        t_arr = np.asarray([r["time_days"] for r in sub], dtype=float)
+        e_arr = np.asarray([r["event"] for r in sub], dtype=np.int64)
+        km = compute_kaplan_meier(t_arr, e_arr, at_risk_ticks=at_risk_ticks)
+        arm_km[arm_name] = km
+        n_sub = len(sub)
+        n_ev = int(np.sum(e_arr))
+        arm_summary[arm_name] = {
+            "n_subjects": n_sub,
+            "n_discontinued": n_ev,
+            "n_completed_censored": n_sub - n_ev,
+            "discontinuation_rate_pct": round(100.0 * n_ev / n_sub, 2),
+            "median_time_to_discontinuation_days": km["median_survival"],
+            "mean_ae_per_subject": round(sum(r["ae_count"] for r in sub) / n_sub, 2),
+        }
+
+    def _pairwise(trt_arms: tuple[str, ...]) -> dict[str, float]:
+        sub_pbo = [r for r in records if r["arm"] == "Placebo"]
+        sub_trt = [r for r in records if r["arm"] in trt_arms]
+        if not sub_pbo or not sub_trt:
+            return compute_logrank_and_mh_hr(np.array([]), np.array([]), np.array([]))
+        t_all = np.asarray([r["time_days"] for r in sub_pbo] + [r["time_days"] for r in sub_trt], dtype=float)
+        e_all = np.asarray([r["event"] for r in sub_pbo] + [r["event"] for r in sub_trt], dtype=np.int64)
+        a_all = np.asarray([0] * len(sub_pbo) + [1] * len(sub_trt), dtype=np.int64)
+        return compute_logrank_and_mh_hr(t_all, e_all, a_all)
+
+    pairwise_comparisons = {
+        "xanomeline_high_vs_placebo": _pairwise(("Xanomeline High Dose",)),
+        "xanomeline_low_vs_placebo": _pairwise(("Xanomeline Low Dose",)),
+        "xanomeline_pooled_vs_placebo": _pairwise(("Xanomeline Low Dose", "Xanomeline High Dose")),
+    }
+
+    # Empirical Monte Carlo power curves anchored to observed High-Dose vs Placebo HR
+    obs_hr = pairwise_comparisons["xanomeline_high_vs_placebo"]["mantel_haenszel_hr"]
+    power_hr_anchor = round(float(max(1.15, min(3.5, obs_hr))), 2) if obs_hr > 1.0 else 1.5
+    power_grid = run_monte_carlo_power_grid(
+        sample_sizes=(80, 120, 170, 240, 320),
+        hazard_ratios=(1.25, power_hr_anchor, 2.50),
+        n_simulations=n_power_sims,
+        seed=seed,
+    )
+
+    return {
+        "is_real_clinical_data": True,
+        "dataset_source": "CDISCPILOT01 (Study 900172, DM + DS + AE, zero PHI)",
+        "endpoint": "Time to Early Study Discontinuation (days; COMPLETED right-censored)",
+        "randomized_subjects_analyzed": len(records),
+        "arm_summary": arm_summary,
+        "arm_kaplan_meier": arm_km,
+        "pairwise_comparisons": pairwise_comparisons,
+        "empirical_power_curves": power_grid,
     }
 
 

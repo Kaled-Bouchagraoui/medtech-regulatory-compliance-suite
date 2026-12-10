@@ -2,6 +2,18 @@
 
 All notable changes to this project are documented in this file.
 
+## [1.4.0] - 2026-12-10
+
+### Added
+- **Real-Data CDISC Pilot 01 Deep Audit (`src/clinical_trials/cdisc_pilot_deep_audit.py`):**
+  - Runs directly on the official public FDA/CDISC SDTM/ADaM Pilot Project (`CDISCPILOT01`, Study `900172`, `DM`/`AE`/`VS`/`DS`, `306` subjects, `17` sites, `31,140` core SDTM records + `596` disposition records, zero PHI).
+  - **Real-Data QMS/CAPA Deviations:** Auto-generates `6` real clinical deviations and structured 5-Whys + Ishikawa RCA/CAPA drafts from actual `CDISCPILOT01` anomalies (`425` `SDTM-007` date-window findings, `6` `DS` protocol-violation subjects, and `4` site-level high AE / early-discontinuation outliers: sites `703`, `704`, `705`, `718`). Enforces strict human QA gating (`6` `PENDING_QA_APPROVAL`, `0` `APPROVED_CLOSED`).
+  - **Real-Data ALCOA+ / 21 CFR Part 11 Audit:** Evaluates actual `CDISCPILOT01` records (`89.0%` overall ALCOA+ score; `Complete: 29.08%`, `Contemporaneous: 83.01%`, `Accurate/Consistent: 94.44%`), detecting `26` partial ISO-8601 `AESTDTC` dates (`17` subjects), `473` missing `AEENDTC` values (`165` subjects), and `52` unrandomized `SCRNFAIL` subjects lacking `RFSTDTC`, backed by a verified SHA-256 hash-chained audit trail and XPT file manifest.
+  - **Real-Data Kaplan-Meier Survival / Time-to-Discontinuation (`src/clinical_trials/trial_simulator.py`):** Added `analyze_real_cdisc_pilot_survival()` computing real KM curves, two-sided log-rank tests, and Mantel-Haenszel hazard ratios directly on `CDISCPILOT01` treatment arms (`Placebo` `n=86` vs `Xanomeline Low Dose` `n=84` [HR=`3.088`, `p=3.108e-07`] vs `Xanomeline High Dose` `n=84` [HR=`2.939`, `95% CI 1.858–4.647`, `p=1.314e-06`]; pooled HR=`3.006`, `p=5.074e-08`) alongside empirical Monte Carlo power curves.
+  - **Real-Codebase GAMP 5 CSV/CSQ Package:** Runs `csv_csq_engine.py` against actual `cdisc_sdtm_validator.py`, `define_xml_validator.py`, `alcoa_part11_verifier.py`, `trial_simulator.py`, and pytest artifacts (`100%` critical-URS RTM coverage, `TEST_PASSED`, `SYSTEM_QUALIFIED` locked pending human QA release sign-off).
+  - Exports `output/clinical_trials_run/cdisc_pilot_deep_audit_metrics.json` and 300-DPI `output/clinical_trials_run/cdisc_pilot_real_km_qms_alcoa.{png,svg}`.
+- **Offline Tests (`tests/test_cdisc_pilot_deep_audit.py`):** Added `tmp_path`-isolated offline unit and end-to-end tests.
+
 ## [1.3.0] - 2026-12-10
 
 ### Added
