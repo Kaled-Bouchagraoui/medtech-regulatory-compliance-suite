@@ -6,7 +6,8 @@
   "description": "Open-source Python CLI and quantitative regulatory suite combining EU MDR 2017/745 technical compliance, PRISMA 2020 clinical evidence synthesis, openFDA MAUDE & ClinicalTrials.gov post-market surveillance, CDISC SDTM dataset validation (SDTM-001..SDTM-010 with Pinnacle 21 parity, Controlled Terminology, and Define-XML v2.1), ICH E6(R3) Risk-Based Monitoring (QTLs/KRIs), human-gated ICH E6(R3) QMS/CAPA, GAMP 5 CSV/CSQ RTM qualification, 21 CFR Part 11 / ALCOA+ tamper-evident audit verification, and SciPy-free two-arm Weibull/exponential survival & Monte Carlo trial power simulation.",
   "creators": [
     {
-      "name": "Bouchagraoui, Kaled"
+      "name": "Bouchagraoui, Kaled",
+      "orcid": "0009-0002-0808-5929"
     }
   ],
   "keywords": [

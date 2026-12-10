@@ -1,0 +1,120 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2.4cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{microtype}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue!60!black,
+  citecolor=blue!60!black,
+  urlcolor=blue!60!black,
+  pdftitle={Independent Technical Report: Real-Data CDISC Pilot 01 Deep Audit},
+  pdfauthor={Kaled Bouchagraoui}
+}
+
+\title{\textbf{Independent Technical Report: Real-Data Clinical Trials Deep Audit on Public FDA/CDISC Pilot 01 (\texttt{CDISCPILOT01}) Datasets}\\[0.4em]
+\large SDTM Validation, Human-Gated QMS/CAPA, ALCOA+ / 21 CFR Part 11 Integrity, Kaplan--Meier Discontinuation, and GAMP 5 CSV/CSQ Traceability}
+
+\author{Kaled Bouchagraoui\\
+\small Independent Open-Source Software Author (\href{https://github.com/Kaled-Bouchagraoui}{GitHub: \texttt{Kaled-Bouchagraoui}})\\
+\small ORCID: \href{https://orcid.org/0009-0002-0808-5929}{\texttt{0009-0002-0808-5929}} \quad|\quad Zenodo Concept DOI: \href{https://doi.org/10.5281/zenodo.24256656}{\texttt{10.5281/zenodo.24256656}}}
+
+\date{December 10, 2026 \quad (Software Release \texttt{v1.4.0}, MIT License)}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This independent technical report documents the methodology, empirical findings, and explicit regulatory limitations of \texttt{medtech-regulatory-compliance-suite} (\texttt{v1.4.0}), an open-source, AI-assisted Python toolkit evaluated directly on the public FDA/CDISC SDTM/ADaM Pilot Project (\texttt{CDISCPILOT01}, Study \texttt{900172}, zero PHI; 306 subjects, 17 clinical sites, 31,140 core SDTM records across \texttt{DM}, \texttt{AE}, \texttt{VS} plus 596 \texttt{DS} disposition records). Across four integrated audit pillars, the pipeline: (1) auto-drafts 6 human-gated QMS/CAPA deviations from real \texttt{SDTM-007} date-window findings (425), \texttt{DS} protocol violations (6 subjects), and 4 site-level outliers (sites 703, 704, 705, 718), enforcing 0 automated closures; (2) computes an 89.0\% real-data ALCOA+ profile backed by a SHA-256 hash-chained audit manifest, surfacing 26 partial ISO-8601 \texttt{AESTDTC} dates, 473 missing \texttt{AEENDTC} values, and 52 unrandomized screen-failure subjects lacking \texttt{RFSTDTC}; (3) estimates SciPy-free Kaplan--Meier time-to-discontinuation curves across randomized arms, confirming significantly higher early discontinuation on Xanomeline High Dose vs.\ Placebo (Mantel--Haenszel $\text{HR}=2.939$, 95\% CI $1.858\text{--}4.647$, two-sided log-rank $p=1.314\times 10^{-6}$); and (4) traces 5 critical software requirements through a GAMP 5 CSV/CSQ matrix to \texttt{TEST\_PASSED} (100\% critical-URS coverage), while locking regulated \texttt{SYSTEM\_QUALIFIED} release pending independent human QA sign-off.
+\end{abstract}
+
+\section{Objective}
+Clinical data management, Risk-Based Monitoring (ICH E6(R3)), and Computer System Validation (ISPE GAMP 5) are frequently illustrated using idealized synthetic tables that omit real-world data messiness such as partial ISO-8601 dates, unresolved adverse-event end dates, and screen-failure timestamp gaps. The objective of this work is to provide a transparent, reproducible, zero-PHI Python benchmark that runs end-to-end on real public CDISC SAS XPORT (\texttt{.xpt}) tabulations while strictly separating automated software verification from regulated human Quality Assurance (QA) decisions.
+
+\section{Public Data Source}
+All real-data results in this report derive exclusively from the public CDISC SDTM/ADaM Pilot Project (\texttt{CDISCPILOT01}, Study \texttt{900172}, placebo-controlled Alzheimer's disease study evaluating transdermal Xanomeline), distributed publicly with zero Protected Health Information (PHI):
+\begin{itemize}
+  \item \texttt{dm.xpt} (Demographics): 306 subjects across 17 clinical sites (\texttt{Placebo}: $n=86$; \texttt{Xanomeline Low Dose}: $n=84$; \texttt{Xanomeline High Dose}: $n=84$; \texttt{Screen Failure}: $n=52$).
+  \item \texttt{ae.xpt} (Adverse Events): 1,191 adverse-event records.
+  \item \texttt{vs.xpt} (Vital Signs): 29,643 vital-sign measurements.
+  \item \texttt{ds.xpt} (Disposition): 596 disposition and milestone records (306 \texttt{DISPOSITION EVENT}, 290 \texttt{OTHER EVENT}).
+\end{itemize}
+Core SDTM domains (\texttt{DM}+\texttt{AE}+\texttt{VS}) total 31,140 records; all four domains total 31,736 records.
+
+\section{Methodology}
+
+\subsection{CDISC SDTM Validation \& Human-Gated QMS/CAPA}
+The validator (\texttt{cdisc\_sdtm\_validator.py}) evaluates rules \texttt{SDTM-001} through \texttt{SDTM-010}, incorporating Pinnacle 21 \texttt{SD0064} parity (exempting unrandomized \texttt{SCRNFAIL} subjects from missing \texttt{DM.RFSTDTC} errors) and distinguishing routine pre-treatment screening/baseline records from actionable \texttt{SDTM-007} date-window anomalies. The deep-audit runner (\texttt{cdisc\_pilot\_deep\_audit.py}) translates real anomalies---\texttt{SDTM-007} findings, \texttt{DS} protocol violations, and site-level outliers (early discontinuation $\ge 65\%$ or AE burden $> \mu + \sigma$ among sites with $n_{\text{rand}} \ge 8$)---into structured 5-Whys and 6M Ishikawa RCA/CAPA drafts via \texttt{QMSCAPAEngine}. All automated transitions halt at \texttt{PENDING\_QA\_APPROVAL}; automated closure attempts fail closed with \texttt{GovernanceError}.
+
+\subsection{ALCOA+ / 21 CFR Part 11 Integrity Audit}
+Subject-level electronic record profiles are constructed directly from \texttt{DM}, \texttt{AE}, \texttt{VS}, and \texttt{DS} and scored across all 9 ALCOA+ dimensions (\texttt{Attributable}, \texttt{Legible}, \texttt{Contemporaneous}, \texttt{Original}, \texttt{Accurate}, \texttt{Complete}, \texttt{Consistent}, \texttt{Enduring}, \texttt{Available}) using \texttt{alcoa\_part11\_verifier.py}. Input \texttt{.xpt} files are hashed with SHA-256 and recorded inside an append-only hash-chained \texttt{AuditTrailChain}.
+
+\subsection{SciPy-Free Kaplan--Meier Survival \& Log-Rank Testing}
+Using \texttt{trial\_simulator.py} (\texttt{analyze\_real\_cdisc\_pilot\_survival}), time to early study discontinuation is computed in days for all 254 randomized subjects from \texttt{RFSTDTC} to \texttt{DSSTDTC}/\texttt{RFENDTC} (falling back to \texttt{DSSTDY}). Subjects with \texttt{DSDECOD == "COMPLETED"} are right-censored ($E=0$); all other dispositions (\texttt{ADVERSE EVENT}, \texttt{WITHDRAWAL BY SUBJECT}, \texttt{PROTOCOL VIOLATION}, \texttt{DEATH}, \texttt{LACK OF EFFICACY}, \texttt{STUDY TERMINATED BY SPONSOR}) are coded as events ($E=1$). Kaplan--Meier curves with log-log Greenwood 95\% confidence intervals, exact two-sided log-rank $p$-values ($\chi^2_{1}$ via \texttt{math.erfc}), and Mantel--Haenszel hazard ratios are computed without SciPy, accompanied by Monte Carlo empirical power curves.
+
+\subsection{Real-Codebase GAMP 5 CSV/CSQ Traceability}
+Five critical User Requirements Specifications (\texttt{URS-SDTM-001}, \texttt{URS-SDTM-002}, \texttt{URS-PART11-003}, \texttt{URS-QMS-004}, \texttt{URS-KM-005}) are mapped through Functional/Design Specifications (\texttt{FS}/\texttt{DS}) to IQ/OQ/PQ test protocols hashed against actual repository source and pytest files. The engine advances through \texttt{DOCUMENT\_GENERATED} $\rightarrow$ \texttt{TEST\_EXECUTED} $\rightarrow$ \texttt{TEST\_PASSED}, intentionally leaving \texttt{SYSTEM\_QUALIFIED} locked pending human QA sign-off.
+
+\section{Results}
+
+\begin{table}[h]
+\centering
+\caption{Real-Data Kaplan--Meier Time-to-Discontinuation Results on \texttt{CDISCPILOT01} ($N=254$ Randomized Subjects).}
+\label{tab:km_results}
+\begin{tabular}{lrrrrr}
+\toprule
+\textbf{Treatment Arm} & \textbf{$N$} & \textbf{Discontinued (\%)} & \textbf{Median (Days)} & \textbf{MH HR vs.\ Pbo (95\% CI)} & \textbf{Log-Rank $p$} \\
+\midrule
+Placebo & 86 & 28 (32.56\%) & Not reached & 1.000 (Ref.) & --- \\
+Xanomeline Low Dose & 84 & 59 (70.24\%) & 104.0 & 3.088 (1.959--4.867) & $3.108\times 10^{-7}$ \\
+Xanomeline High Dose & 84 & 57 (67.86\%) & 77.0 & 2.939 (1.858--4.647) & $1.314\times 10^{-6}$ \\
+Xanomeline Pooled & 168 & 116 (69.05\%) & --- & 3.006 (1.983--4.558) & $5.074\times 10^{-8}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{itemize}
+  \item \textbf{Real QMS/CAPA Deviations:} 6 structured deviation/CAPA drafts were generated from 425 \texttt{SDTM-007} date-window findings, 6 \texttt{DS} protocol-violation subjects, and 4 site outliers (sites \texttt{703}, \texttt{704}, \texttt{705}, \texttt{718}). All 6 remain in \texttt{PENDING\_QA\_APPROVAL} with 0 \texttt{APPROVED\_CLOSED}.
+  \item \textbf{Real ALCOA+ / Part 11 Profile:} Overall score \textbf{89.0\%} (\texttt{Complete}: 29.08\%, \texttt{Contemporaneous}: 83.01\%, \texttt{Accurate}/\texttt{Consistent}: 94.44\%, all other dimensions 100.0\%), driven by 26 partial ISO-8601 \texttt{AESTDTC} dates (17 subjects), 473 missing \texttt{AEENDTC} values (165 subjects), and 52 unrandomized \texttt{SCRNFAIL} subjects lacking \texttt{RFSTDTC}. The SHA-256 audit chain verified valid.
+  \item \textbf{Real-Codebase GAMP 5 CSV/CSQ:} 5/5 critical URS items achieved 100.0\% RTM coverage (\texttt{TEST\_PASSED}); \texttt{qa\_release\_signatory} remains \texttt{None} (\texttt{SYSTEM\_QUALIFIED} locked).
+  \item \textbf{Automated Verification:} \texttt{ruff check .} passed with 0 errors; \texttt{pytest -q} passed 82/82 executed tests (1 skipped), including isolated offline \texttt{tmp\_path} tests in \texttt{tests/test\_cdisc\_pilot\_deep\_audit.py}.
+\end{itemize}
+
+\begin{figure}[h]
+\centering
+\IfFileExists{../output/clinical_trials_run/cdisc_pilot_real_km_qms_alcoa.png}{%
+  \includegraphics[width=0.98\textwidth]{../output/clinical_trials_run/cdisc_pilot_real_km_qms_alcoa.png}%
+}{%
+  \fbox{\parbox{0.9\textwidth}{\centering\vspace{1.2cm}Figure artifact: \texttt{output/clinical\_trials\_run/cdisc\_pilot\_real\_km\_qms\_alcoa.png} (300 DPI)\\Run \texttt{python -m src.clinical\_trials.cdisc\_pilot\_deep\_audit} to regenerate.\vspace{1.2cm}}}%
+}
+\caption{Three-panel real-data deep audit of \texttt{CDISCPILOT01} (Study 900172). \textbf{Left:} Kaplan--Meier retention curves for Placebo ($n=86$), Xanomeline Low Dose ($n=84$), and Xanomeline High Dose ($n=84$) with 95\% Greenwood log-log CIs and Mantel--Haenszel HR/log-rank annotation. \textbf{Center:} Site-level early discontinuation rates across all 17 clinical sites highlighting CAPA outlier triggers. \textbf{Right:} Nine-dimension ALCOA+ profile reflecting real messy-data completeness and partial-date findings.}
+\label{fig:deep_audit}
+\end{figure}
+
+\section{Limitations \& Non-Qualification Disclaimer}
+\begin{enumerate}
+  \item \textbf{\texttt{TEST\_PASSED} $\neq$ Regulated \texttt{SYSTEM\_QUALIFIED}:} Passing automated pytest suites demonstrates software verification in a development environment only. Regulated GxP qualification requires independent human QA review, formal IQ/OQ/PQ execution in a controlled production environment, and signed QA release.
+  \item \textbf{Historical Public Reference Data:} \texttt{CDISCPILOT01} does not contain live EDC user-entry timestamps or SAE awareness timestamps; contemporaneousness and SAE lag metrics represent structural proxies rather than live EDC audit logs.
+  \item \textbf{Independent AI-Assisted Toolkit:} This software was developed as an independent, AI-assisted open-source project under the MIT License for educational and prototyping purposes and does not constitute regulatory, clinical, or legal advice.
+\end{enumerate}
+
+\section{License \& Reproducibility}
+Released under the MIT License. Source code and archived releases are available at \url{https://github.com/Kaled-Bouchagraoui/medtech-regulatory-compliance-suite} and Zenodo (\texttt{10.5281/zenodo.24256656}, v1.4.0 DOI \texttt{10.5281/zenodo.25067705}).
+
+\begin{thebibliography}{9}
+\bibitem{cdisc_pilot} CDISC SDTM/ADaM Pilot Project (\texttt{CDISCPILOT01}, Study 900172). Clinical Data Interchange Standards Consortium. \url{https://github.com/cdisc-org/sdtm-adam-pilot-project}.
+\bibitem{ich_e6r3} International Council for Harmonisation (ICH). \textit{ICH E6(R3) Guideline for Good Clinical Practice (GCP)}. 2025.
+\bibitem{gamp5} ISPE. \textit{GAMP 5: A Risk-Based Approach to Compliant GxP Computerized Systems}, 2nd Edition. 2022.
+\bibitem{part11} U.S.\ Food and Drug Administration. \textit{21 CFR Part 11: Electronic Records; Electronic Signatures}.
+\bibitem{km1958} Kaplan, E.\ L., \& Meier, P.\ (1958). Nonparametric estimation from incomplete observations. \textit{Journal of the American Statistical Association}, 53(282), 457--481.
+\end{thebibliography}
+
+\end{document}
