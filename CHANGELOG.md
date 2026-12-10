@@ -2,6 +2,19 @@
 
 All notable changes to this project are documented in this file.
 
+## [1.2.1] - 2026-12-10
+
+### Fixed
+- **Pinnacle 21 Parity for `SDTM-001` & `SDTM-007` (`src/clinical_trials/cdisc_sdtm_validator.py`):**
+  - `SDTM-001` (`SD0064`): Exempts screen-failure / unrandomized / untreated subjects (`ARMCD`/`ACTARMCD` in `{"SCRNFAIL", "NOTASSGN", "NOTTRT"}`, `ARM` containing `"SCREEN FAILURE"`, or empty treatment exposure) from missing `DM.RFSTDTC` `ERROR`s, recording them as `INFO` (`expected_screen_failures_without_rfstdtc: 52` on `CDISCPILOT01`).
+  - `SDTM-007`: Distinguishes routine screening/baseline pre-treatment records (`EPOCH`/`VISIT` containing `SCREEN`/`BASELINE` or `RFICDTC <= date < RFSTDTC` -> `INFO`, `5,540` records on `CDISCPILOT01`) from true anomalies (pre-consent `RFICDTC`, post-death `DTHDTC` `ERROR`, or `EPOCH=TREATMENT` TEAE date inversions), reducing `CDISCPILOT01` actionable `SDTM-007` warnings by 92.9% (`5,965` -> `425`) and moving overall compliance from `FAIL` (`6/8`) to `PASS` (`9/10`, `0` errors).
+
+### Added
+- **CDISC Controlled Terminology (`SDTM-009`) & Define-XML v2.1 Validator (`SDTM-010`, `src/clinical_trials/define_xml_validator.py`):**
+  - Added deterministic CDISC CT codelist checks (`DM.SEX`, `DM.ETHNIC`, `AE.AESEV`, `AE.AESER`, `VS.VSTESTCD`).
+  - Added stdlib-only Define-XML v2.1 structural & cross-domain metadata validator and generator (`validate_define_xml`, `generate_define_xml_summary`).
+  - Regenerated `output/clinical_trials_run/cdisc_pilot_validation_report.json` and `cdisc_pilot01_sdtm_rbm.{png,svg}` and added isolated offline unit tests.
+
 ## [1.2.0] - 2026-12-10
 
 ### Added

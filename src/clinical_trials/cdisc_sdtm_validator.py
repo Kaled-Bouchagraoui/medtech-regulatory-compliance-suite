@@ -1,15 +1,17 @@
 """CDISC SDTM Dataset Validator (DM, AE, VS, LB) & Synthetic Benchmark Generator.
 
 Validates tabular/synthetic CDISC SDTM domains (DM, AE, VS, LB) against standardized
-compliance rules SDTM-001 through SDTM-008:
-  - SDTM-001: Required CDISC core & domain variables present and non-null
+compliance rules SDTM-001 through SDTM-010:
+  - SDTM-001: Required CDISC core & domain variables present and non-null (Pinnacle 21 SD0064 parity)
   - SDTM-002: Domain code & STUDYID consistency across domains
   - SDTM-003: ISO-8601 date/datetime validity across *DTC variables
   - SDTM-004: Referential integrity (AE/VS/LB USUBJID present in DM)
   - SDTM-005: Duplicate natural key detection within each domain
   - SDTM-006: Adverse event chronological order (AESTDTC <= AEENDTC)
   - SDTM-007: Subject enrollment & study window chronological consistency
-  - SDTM-008: Controlled terminology & numeric plausibility bounds
+  - SDTM-008: Numeric plausibility bounds (AGE, VS/LB results)
+  - SDTM-009: CDISC Controlled Terminology codelists (SEX, AESEV, AESER, ETHNIC, VSTESTCD)
+  - SDTM-010: Define-XML v2.1 structural & cross-domain metadata conformance
 
 Outputs structured JSON and Markdown compliance reports. All bundled datasets generated
 by `generate_synthetic_sdtm_benchmark()` are strictly synthetic benchmarks (no PHI).
@@ -27,6 +29,8 @@ from typing import Any
 
 import numpy as np
 
+from .define_xml_validator import generate_define_xml_summary, validate_define_xml
+
 SUPPORTED_DOMAINS: tuple[str, ...] = ("DM", "AE", "VS", "LB")
 
 CORE_VARIABLES: tuple[str, ...] = ("STUDYID", "USUBJID", "DOMAIN")
@@ -39,7 +43,7 @@ DOMAIN_REQUIRED_VARIABLES: dict[str, tuple[str, ...]] = {
 }
 
 DOMAIN_DATE_COLUMNS: dict[str, tuple[str, ...]] = {
-    "DM": ("RFSTDTC", "RFENDTC", "RFXSTDTC", "RFXENDTC", "BRTHDTC", "DTHDTC"),
+    "DM": ("RFSTDTC", "RFENDTC", "RFXSTDTC", "RFXENDTC", "RFICDTC", "BRTHDTC", "DTHDTC"),
     "AE": ("AESTDTC", "AEENDTC"),
     "VS": ("VSDTC",),
     "LB": ("LBDTC",),
@@ -50,7 +54,7 @@ SDTM_RULE_CATALOG: dict[str, dict[str, str]] = {
         "title": "Required CDISC Core & Domain Variables",
         "severity": "ERROR",
         "category": "Metadata / Structure",
-        "description": "Checks presence and non-missing values of STUDYID, USUBJID, DOMAIN, and required domain variables.",
+        "description": "Checks presence and non-missing values of STUDYID, USUBJID, DOMAIN, and required domain variables (exempting SCRNFAIL/NOTASSGN/NOTTRT subjects from missing DM.RFSTDTC per Pinnacle 21 SD0064).",
     },
     "SDTM-002": {
         "title": "Domain Code & STUDYID Consistency",
@@ -86,13 +90,25 @@ SDTM_RULE_CATALOG: dict[str, dict[str, str]] = {
         "title": "Enrollment & Study Window Consistency",
         "severity": "WARNING",
         "category": "Chronology",
-        "description": "Checks DM RFSTDTC <= RFENDTC and verifies AE/VS/LB dates are consistent with subject enrollment.",
+        "description": "Checks DM RFSTDTC <= RFENDTC, flags post-death/pre-consent/TEAE date inversions, and logs routine screening/baseline pre-treatment records as INFO.",
     },
     "SDTM-008": {
-        "title": "Controlled Terminology & Numeric Plausibility",
+        "title": "Numeric Plausibility Bounds",
         "severity": "WARNING",
-        "category": "Terminology / Range",
-        "description": "Checks CDISC CT codes (SEX, AESEV, AESER) and plausible non-negative numeric ranges.",
+        "category": "Range / Plausibility",
+        "description": "Checks plausible numeric ranges for DM.AGE and non-negative VS/LB standardized numeric results.",
+    },
+    "SDTM-009": {
+        "title": "CDISC Controlled Terminology Codelists",
+        "severity": "WARNING",
+        "category": "Controlled Terminology",
+        "description": "Validates non-extensible CDISC CT codelists (DM.SEX, AE.AESEV, AE.AESER) and structural checks for DM.ETHNIC and VS.VSTESTCD.",
+    },
+    "SDTM-010": {
+        "title": "Define-XML v2.1 Metadata Conformance",
+        "severity": "ERROR",
+        "category": "Define-XML / Metadata",
+        "description": "Verifies Define-XML v2.1 structural and cross-domain metadata conformance (ItemGroupDef, ItemDef, Origin, CodeList).",
     },
 }
 
@@ -106,6 +122,9 @@ _ISO_DTC_RE = re.compile(
 _VALID_SEX = {"M", "F", "U", "UNDIFFERENTIATED"}
 _VALID_AESEV = {"MILD", "MODERATE", "SEVERE"}
 _VALID_YN = {"Y", "N"}
+_VALID_ETHNIC = {"HISPANIC OR LATINO", "NOT HISPANIC OR LATINO", "NOT REPORTED", "UNKNOWN"}
+_VSTESTCD_RE = re.compile(r"^[A-Z0-9]{1,8}$")
+_EXEMPT_RFSTDTC_ARMCD = {"SCRNFAIL", "NOTASSGN", "NOTTRT"}
 
 
 def _is_missing(val: Any) -> bool:
@@ -198,13 +217,14 @@ def _add_finding(
     usubjid: str | None = None,
     variable: str | None = None,
     value: Any = None,
+    severity: str | None = None,
 ) -> None:
     meta = SDTM_RULE_CATALOG[rule_id]
     findings.append(
         {
             "rule_id": rule_id,
             "rule_title": meta["title"],
-            "severity": meta["severity"],
+            "severity": severity or meta["severity"],
             "category": meta["category"],
             "domain": domain,
             "row_index": row_index,
@@ -251,14 +271,30 @@ def _natural_key_for_row(domain: str, row: dict[str, Any], columns: list[str]) -
     return (studyid, usubjid)
 
 
+def _is_exempt_rfstdtc_subject(row: dict[str, Any], cols: list[str]) -> bool:
+    """Return True if DM subject is a screen failure, unrandomized, or untreated (Pinnacle 21 SD0064)."""
+    armcd = "" if _is_missing(row.get("ARMCD")) else str(row.get("ARMCD")).strip().upper()
+    actarmcd = "" if _is_missing(row.get("ACTARMCD")) else str(row.get("ACTARMCD")).strip().upper()
+    arm = "" if _is_missing(row.get("ARM")) else str(row.get("ARM")).strip().upper()
+    if armcd in _EXEMPT_RFSTDTC_ARMCD or actarmcd in _EXEMPT_RFSTDTC_ARMCD:
+        return True
+    if "SCREEN FAILURE" in arm:
+        return True
+    return bool("RFXSTDTC" in cols and _is_missing(row.get("RFXSTDTC")) and armcd == "")
+
+
 def _check_domain_schema_and_codes(
     domain: str,
     cols: list[str],
     rows: list[dict[str, Any]],
     study_ids_in_dm: set[str],
     findings: list[dict[str, Any]],
-) -> None:
-    """Validate SDTM-001 (required variables) and SDTM-002 (DOMAIN/STUDYID consistency)."""
+) -> int:
+    """Validate SDTM-001 (required variables) and SDTM-002 (DOMAIN/STUDYID consistency).
+
+    Returns the count of DM screen-failure/untreated subjects exempted from missing RFSTDTC.
+    """
+    exempt_rfstdtc_count = 0
     req_vars = DOMAIN_REQUIRED_VARIABLES.get(domain, CORE_VARIABLES)
     missing_cols = [v for v in req_vars if v not in cols]
     for col_name in missing_cols:
@@ -275,6 +311,21 @@ def _check_domain_schema_and_codes(
         usubj = "" if _is_missing(row.get("USUBJID")) else str(row.get("USUBJID")).strip()
         for col_name in present_req:
             if _is_missing(row.get(col_name)):
+                if domain == "DM" and col_name == "RFSTDTC" and _is_exempt_rfstdtc_subject(row, cols):
+                    exempt_rfstdtc_count += 1
+                    arm_label = str(row.get("ARMCD") or row.get("ACTARMCD") or "UNTREATED").strip()
+                    _add_finding(
+                        findings,
+                        "SDTM-001",
+                        domain,
+                        f"Exempted screen-failure/untreated subject (ARMCD='{arm_label}') without RFSTDTC (Pinnacle 21 SD0064).",
+                        row_index=idx,
+                        usubjid=usubj,
+                        variable="RFSTDTC",
+                        value="expected_screen_failures_without_rfstdtc",
+                        severity="INFO",
+                    )
+                    continue
                 _add_finding(
                     findings,
                     "SDTM-001",
@@ -310,13 +361,22 @@ def _check_domain_schema_and_codes(
                     variable="STUDYID",
                     value=sid,
                 )
+    return exempt_rfstdtc_count
 
 
 def _check_dates_and_chronology(
     domain: str,
     cols: list[str],
     rows: list[dict[str, Any]],
-    dm_windows: dict[str, tuple[tuple[int, ...] | None, tuple[int, ...] | None]],
+    dm_windows: dict[
+        str,
+        tuple[
+            tuple[int, ...] | None,
+            tuple[int, ...] | None,
+            tuple[int, ...] | None,
+            tuple[int, ...] | None,
+        ],
+    ],
     findings: list[dict[str, Any]],
 ) -> None:
     """Validate SDTM-003 (ISO-8601), SDTM-006 (AE order), and SDTM-007 (enrollment window)."""
@@ -378,21 +438,86 @@ def _check_dates_and_chronology(
                 )
 
         if domain in {"AE", "VS", "LB"} and usubj in dm_windows:
-            rfstart, rfend = dm_windows[usubj]
+            rfstart, rfend, rfic, dth = dm_windows[usubj]
             check_col = {"AE": "AESTDTC", "VS": "VSDTC", "LB": "LBDTC"}[domain]
             ev_dt = parsed_dates.get(check_col)
-            if ev_dt is not None and rfstart is not None and _compare_iso_tuples(ev_dt, rfstart) < 0:
+            if ev_dt is None:
+                continue
+
+            # True anomaly: event after subject death DTHDTC
+            if dth is not None and _compare_iso_tuples(ev_dt, dth) > 0:
                 _add_finding(
                     findings,
                     "SDTM-007",
                     domain,
-                    f"{check_col} ({row.get(check_col)}) precedes DM enrollment RFSTDTC.",
+                    f"{check_col} ({row.get(check_col)}) occurs after subject death DTHDTC.",
                     row_index=idx,
                     usubjid=usubj,
                     variable=check_col,
                     value=row.get(check_col),
+                    severity="ERROR",
                 )
-            if domain in {"VS", "LB"} and ev_dt is not None and rfend is not None and _compare_iso_tuples(ev_dt, rfend) > 0:
+                continue
+
+            # Pre-treatment / screening window vs true anomaly
+            if rfstart is not None and _compare_iso_tuples(ev_dt, rfstart) < 0:
+                epoch = "" if _is_missing(row.get("EPOCH")) else str(row.get("EPOCH")).strip().upper()
+                visit = "" if _is_missing(row.get("VISIT")) else str(row.get("VISIT")).strip().upper()
+                if rfic is not None and _compare_iso_tuples(ev_dt, rfic) < 0:
+                    _add_finding(
+                        findings,
+                        "SDTM-007",
+                        domain,
+                        f"{check_col} ({row.get(check_col)}) precedes informed consent RFICDTC.",
+                        row_index=idx,
+                        usubjid=usubj,
+                        variable=check_col,
+                        value=row.get(check_col),
+                        severity="WARNING",
+                    )
+                elif "TREATMENT" in epoch:
+                    _add_finding(
+                        findings,
+                        "SDTM-007",
+                        domain,
+                        f"Post-treatment/TEAE date inversion: EPOCH='{epoch}' yet {check_col} ({row.get(check_col)}) precedes DM.RFSTDTC.",
+                        row_index=idx,
+                        usubjid=usubj,
+                        variable=check_col,
+                        value=row.get(check_col),
+                        severity="WARNING",
+                    )
+                elif (
+                    "SCREEN" in epoch
+                    or "BASELINE" in epoch
+                    or "SCREEN" in visit
+                    or "BASELINE" in visit
+                    or (rfic is not None and _compare_iso_tuples(ev_dt, rfic) >= 0)
+                ):
+                    _add_finding(
+                        findings,
+                        "SDTM-007",
+                        domain,
+                        f"Pre-treatment / screening window record: {check_col} ({row.get(check_col)}) precedes DM.RFSTDTC.",
+                        row_index=idx,
+                        usubjid=usubj,
+                        variable=check_col,
+                        value=row.get(check_col),
+                        severity="INFO",
+                    )
+                else:
+                    _add_finding(
+                        findings,
+                        "SDTM-007",
+                        domain,
+                        f"{check_col} ({row.get(check_col)}) precedes DM enrollment RFSTDTC without screening/baseline context.",
+                        row_index=idx,
+                        usubjid=usubj,
+                        variable=check_col,
+                        value=row.get(check_col),
+                        severity="WARNING",
+                    )
+            elif domain in {"VS", "LB"} and rfend is not None and _compare_iso_tuples(ev_dt, rfend) > 0:
                 _add_finding(
                     findings,
                     "SDTM-007",
@@ -402,6 +527,7 @@ def _check_dates_and_chronology(
                     usubjid=usubj,
                     variable=check_col,
                     value=row.get(check_col),
+                    severity="WARNING",
                 )
 
 
@@ -411,7 +537,7 @@ def _check_terminology_and_ranges(
     rows: list[dict[str, Any]],
     findings: list[dict[str, Any]],
 ) -> None:
-    """Validate SDTM-008 controlled terminology and numeric plausibility bounds."""
+    """Validate SDTM-008 (numeric plausibility) and SDTM-009 (CDISC CT codelists)."""
     for idx, row in enumerate(rows):
         usubj = "" if _is_missing(row.get("USUBJID")) else str(row.get("USUBJID")).strip()
         if domain == "DM":
@@ -420,13 +546,26 @@ def _check_terminology_and_ranges(
                 if sex not in _VALID_SEX:
                     _add_finding(
                         findings,
-                        "SDTM-008",
+                        "SDTM-009",
                         "DM",
                         f"Non-CDISC SEX value '{sex}' (expected M, F, U, or UNDIFFERENTIATED).",
                         row_index=idx,
                         usubjid=usubj,
                         variable="SEX",
                         value=sex,
+                    )
+            if "ETHNIC" in cols and not _is_missing(row.get("ETHNIC")):
+                ethnic = str(row.get("ETHNIC")).strip().upper()
+                if ethnic not in _VALID_ETHNIC:
+                    _add_finding(
+                        findings,
+                        "SDTM-009",
+                        "DM",
+                        f"Non-CDISC ETHNIC value '{ethnic}' (expected {sorted(_VALID_ETHNIC)}).",
+                        row_index=idx,
+                        usubjid=usubj,
+                        variable="ETHNIC",
+                        value=ethnic,
                     )
             if "AGE" in cols and not _is_missing(row.get("AGE")):
                 try:
@@ -450,7 +589,7 @@ def _check_terminology_and_ranges(
                 if val not in _VALID_YN:
                     _add_finding(
                         findings,
-                        "SDTM-008",
+                        "SDTM-009",
                         "AE",
                         f"Invalid AESER value '{val}' (expected Y or N).",
                         row_index=idx,
@@ -463,7 +602,7 @@ def _check_terminology_and_ranges(
                 if val not in _VALID_AESEV:
                     _add_finding(
                         findings,
-                        "SDTM-008",
+                        "SDTM-009",
                         "AE",
                         f"Invalid AESEV value '{val}' (expected MILD, MODERATE, or SEVERE).",
                         row_index=idx,
@@ -472,6 +611,19 @@ def _check_terminology_and_ranges(
                         value=val,
                     )
         elif domain in {"VS", "LB"}:
+            if domain == "VS" and "VSTESTCD" in cols and not _is_missing(row.get("VSTESTCD")):
+                tcd = str(row.get("VSTESTCD")).strip()
+                if not _VSTESTCD_RE.match(tcd):
+                    _add_finding(
+                        findings,
+                        "SDTM-009",
+                        "VS",
+                        f"Invalid VSTESTCD format '{tcd}' (expected 1-8 uppercase alphanumeric chars).",
+                        row_index=idx,
+                        usubjid=usubj,
+                        variable="VSTESTCD",
+                        value=tcd,
+                    )
             num_col = f"{domain}STRESN" if f"{domain}STRESN" in cols else (f"{domain}ORRES" if f"{domain}ORRES" in cols else "")
             if num_col and not _is_missing(row.get(num_col)):
                 try:
@@ -503,8 +655,9 @@ def _check_terminology_and_ranges(
 def validate_sdtm_datasets(
     datasets: dict[str, Any],
     study_id: str | None = None,
+    define_xml: str | Path | None = None,
 ) -> dict[str, Any]:
-    """Validate CDISC SDTM datasets (DM, AE, VS, LB) against SDTM-001..SDTM-008."""
+    """Validate CDISC SDTM datasets (DM, AE, VS, LB) against SDTM-001..SDTM-010."""
     normalized: dict[str, tuple[list[str], list[dict[str, Any]]]] = {}
     for raw_dom, table in datasets.items():
         dom = str(raw_dom).strip().upper()
@@ -516,7 +669,15 @@ def validate_sdtm_datasets(
 
     _dm_cols, dm_rows = normalized.get("DM", ([], []))
     dm_usubjids: set[str] = set()
-    dm_windows: dict[str, tuple[tuple[int, ...] | None, tuple[int, ...] | None]] = {}
+    dm_windows: dict[
+        str,
+        tuple[
+            tuple[int, ...] | None,
+            tuple[int, ...] | None,
+            tuple[int, ...] | None,
+            tuple[int, ...] | None,
+        ],
+    ] = {}
     study_ids_in_dm: set[str] = set()
     if study_id:
         study_ids_in_dm.add(study_id)
@@ -530,15 +691,20 @@ def validate_sdtm_datasets(
             dm_windows[usubj] = (
                 _parse_iso8601_tuple(row.get("RFSTDTC")),
                 _parse_iso8601_tuple(row.get("RFENDTC")),
+                _parse_iso8601_tuple(row.get("RFICDTC")),
+                _parse_iso8601_tuple(row.get("DTHDTC")),
             )
 
     domain_stats: dict[str, dict[str, int]] = {}
+    expected_screen_failures_without_rfstdtc = 0
     for dom in SUPPORTED_DOMAINS:
         if dom not in normalized:
             continue
         cols, rows = normalized[dom]
         before_cnt = len(findings)
-        _check_domain_schema_and_codes(dom, cols, rows, study_ids_in_dm, findings)
+        exempt_cnt = _check_domain_schema_and_codes(dom, cols, rows, study_ids_in_dm, findings)
+        if dom == "DM":
+            expected_screen_failures_without_rfstdtc = exempt_cnt
         _check_dates_and_chronology(dom, cols, rows, dm_windows, findings)
 
         # SDTM-004: Referential integrity (AE/VS/LB USUBJID in DM)
@@ -583,21 +749,37 @@ def validate_sdtm_datasets(
         domain_stats[dom] = {
             "records": len(rows),
             "columns": len(cols),
-            "findings": len(dom_findings),
+            "findings": sum(1 for f in dom_findings if f["severity"] in {"ERROR", "WARNING"}),
             "errors": sum(1 for f in dom_findings if f["severity"] == "ERROR"),
             "warnings": sum(1 for f in dom_findings if f["severity"] == "WARNING"),
+            "info": sum(1 for f in dom_findings if f["severity"] == "INFO"),
         }
 
+    resolved_study_id = study_id or (min(study_ids_in_dm) if study_ids_in_dm else "UNKNOWN-STUDY")
+
+    # SDTM-010: Define-XML v2.1 metadata verification
+    if define_xml is not None:
+        define_res = validate_define_xml(define_xml, datasets=datasets)
+        findings.extend(define_res["findings"])
+    else:
+        generated_xml = generate_define_xml_summary(datasets, study_id=resolved_study_id)
+        define_res = validate_define_xml(generated_xml, datasets=datasets)
+        findings.extend(define_res["findings"])
+
     rule_counts = {
-        rid: sum(1 for f in findings if f["rule_id"] == rid)
+        rid: sum(1 for f in findings if f["rule_id"] == rid and f["severity"] in {"ERROR", "WARNING"})
+        for rid in SDTM_RULE_CATALOG
+    }
+    info_rule_counts = {
+        rid: sum(1 for f in findings if f["rule_id"] == rid and f["severity"] == "INFO")
         for rid in SDTM_RULE_CATALOG
     }
     error_count = sum(1 for f in findings if f["severity"] == "ERROR")
     warning_count = sum(1 for f in findings if f["severity"] == "WARNING")
+    info_count = sum(1 for f in findings if f["severity"] == "INFO")
     rules_evaluated = len(SDTM_RULE_CATALOG)
     rules_passed = sum(1 for cnt in rule_counts.values() if cnt == 0)
 
-    resolved_study_id = study_id or (min(study_ids_in_dm) if study_ids_in_dm else "UNKNOWN-STUDY")
     return {
         "study_id": resolved_study_id,
         "is_synthetic_benchmark": True,
@@ -606,14 +788,24 @@ def validate_sdtm_datasets(
         "rules_evaluated": rules_evaluated,
         "rules_passed": rules_passed,
         "rules_failed": rules_evaluated - rules_passed,
-        "total_findings": len(findings),
+        "total_findings": error_count + warning_count,
         "error_count": error_count,
         "warning_count": warning_count,
+        "info_count": info_count,
+        "expected_screen_failures_without_rfstdtc": expected_screen_failures_without_rfstdtc,
         "passed": error_count == 0,
         "compliance_status": "PASS" if error_count == 0 else "FAIL",
         "rule_counts": rule_counts,
+        "info_rule_counts": info_rule_counts,
         "rule_catalog": SDTM_RULE_CATALOG,
         "domain_stats": domain_stats,
+        "define_xml_summary": {
+            "define_version": define_res["define_version"],
+            "domains_defined": define_res["domains_defined"],
+            "item_defs_count": define_res["item_defs_count"],
+            "codelists_count": define_res["codelists_count"],
+            "passed": define_res["passed"],
+        },
         "findings": findings,
     }
 
@@ -780,7 +972,9 @@ def generate_synthetic_sdtm_benchmark(
         # SDTM-007: pre-enrollment AE before DM.RFSTDTC
         ae_rows[3]["AESTDTC"] = "2025-11-01"
         ae_rows[3]["AEENDTC"] = "2025-11-05"
-        # SDTM-008: controlled terminology violation
+        # SDTM-008: implausible numeric AGE
+        dm_rows[1]["AGE"] = -5
+        # SDTM-009: controlled terminology violation
         dm_rows[0]["SEX"] = "UNKNOWN_CODE"
 
     return {"DM": dm_rows, "AE": ae_rows, "VS": vs_rows, "LB": lb_rows}
@@ -795,9 +989,9 @@ def render_sdtm_markdown_report(report: dict[str, Any]) -> str:
         f"- **Domains Checked:** {', '.join(report['domains_checked'])}",
         f"- **Total Records:** {report['total_records']}",
         f"- **Rules Evaluated / Passed:** {report['rules_passed']}/{report['rules_evaluated']}",
-        f"- **Findings:** {report['total_findings']} (`ERROR`: {report['error_count']}, `WARNING`: {report['warning_count']})",
+        f"- **Findings:** {report['total_findings']} (`ERROR`: {report['error_count']}, `WARNING`: {report['warning_count']}, `INFO`: {report.get('info_count', 0)})",
         "",
-        "## Rule Summary (`SDTM-001` .. `SDTM-008`)",
+        "## Rule Summary (`SDTM-001` .. `SDTM-010`)",
         "",
         "| Rule ID | Severity | Title | Findings | Status |",
         "| :--- | :--- | :--- | ---: | :--- |",

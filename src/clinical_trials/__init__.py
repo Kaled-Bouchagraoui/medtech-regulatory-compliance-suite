@@ -12,6 +12,10 @@ from src.clinical_trials.cdisc_sdtm_validator import (
     render_sdtm_markdown_report,
     validate_sdtm_datasets,
 )
+from src.clinical_trials.define_xml_validator import (
+    generate_define_xml_summary,
+    validate_define_xml,
+)
 from src.clinical_trials.ich_e6r3_rbm import (
     RBMThresholds,
     evaluate_rbm_portfolio,
@@ -36,6 +40,7 @@ __all__ = [
     "evaluate_rbm_portfolio",
     "export_rbm_reports",
     "export_sdtm_reports",
+    "generate_define_xml_summary",
     "generate_synthetic_rbm_sites",
     "generate_synthetic_sdtm_benchmark",
     "load_sdtm_from_csv_dir",
@@ -45,5 +50,6 @@ __all__ = [
     "run_clinical_trials_benchmark",
     "run_monte_carlo_power_grid",
     "simulate_survival_trial",
+    "validate_define_xml",
     "validate_sdtm_datasets",
 ]

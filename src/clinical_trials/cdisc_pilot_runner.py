@@ -214,7 +214,7 @@ def generate_cdisc_pilot_figure(
     finding_counts = [int(rule_counts[r]) for r in rules]
     bar_colors = ["#16a34a" if c == 0 else "#dc2626" for c in finding_counts]
     axes[2].barh(rules, finding_counts, color=bar_colors, edgecolor="#1f2937")
-    axes[2].set_title("SDTM-001..SDTM-008 Findings", fontsize=11, fontweight="bold")
+    axes[2].set_title("SDTM-001..SDTM-010 Findings", fontsize=11, fontweight="bold")
     axes[2].set_xlabel("Findings Count")
     axes[2].invert_yaxis()
     for idx, val in enumerate(finding_counts):

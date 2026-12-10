@@ -177,5 +177,6 @@ def test_run_cdisc_pilot_validation_offline_exports_outputs(tmp_path: Path) -> N
     assert (out_dir / "cdisc_pilot01_sdtm_rbm.svg").exists()
 
     saved = json.loads((out_dir / "cdisc_pilot_validation_report.json").read_text(encoding="utf-8"))
-    assert saved["sdtm_validation"]["rules_passed"] >= 7
+    assert saved["sdtm_validation"]["rules_evaluated"] == 10
+    assert saved["sdtm_validation"]["rules_passed"] >= 9
     assert saved["rbm_evaluation"]["total_sites"] == 2

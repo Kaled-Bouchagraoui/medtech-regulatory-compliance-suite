@@ -24,12 +24,14 @@ from src.clinical_trials import (
     evaluate_rbm_portfolio,
     export_rbm_reports,
     export_sdtm_reports,
+    generate_define_xml_summary,
     generate_synthetic_rbm_sites,
     generate_synthetic_sdtm_benchmark,
     load_sdtm_from_csv_dir,
     run_clinical_trials_benchmark,
     run_monte_carlo_power_grid,
     simulate_survival_trial,
+    validate_define_xml,
     validate_sdtm_datasets,
 )
 
@@ -42,8 +44,8 @@ def test_sdtm_clean_benchmark_passes_all_rules_and_exports_reports(tmp_path: Pat
     assert report["compliance_status"] == "PASS"
     assert report["error_count"] == 0
     assert report["warning_count"] == 0
-    assert report["rules_evaluated"] == 8
-    assert report["rules_passed"] == 8
+    assert report["rules_evaluated"] == 10
+    assert report["rules_passed"] == 10
     assert set(report["rule_catalog"].keys()) == set(SDTM_RULE_CATALOG.keys())
     assert report["domains_checked"] == ["DM", "AE", "VS", "LB"]
 
@@ -70,18 +72,19 @@ def test_sdtm_clean_benchmark_passes_all_rules_and_exports_reports(tmp_path: Pat
     assert "SDTM-008" in md_text
 
 
-def test_sdtm_catches_all_standardized_rules_001_to_008(tmp_path: Path) -> None:
+def test_sdtm_catches_all_standardized_rules_001_to_009(tmp_path: Path) -> None:
     defect_data = generate_synthetic_sdtm_benchmark(n_subjects=20, seed=7, inject_defects=True)
     report = validate_sdtm_datasets(defect_data)
 
     assert report["passed"] is False
     assert report["compliance_status"] == "FAIL"
-    for rule_num in range(1, 9):
+    for rule_num in range(1, 10):
         rid = f"SDTM-00{rule_num}"
         assert report["rule_counts"][rid] >= 1, f"Expected rule {rid} to trigger on injected defects"
 
     # Explicit targeted check for missing required column (SDTM-001), invalid ISO date (SDTM-003),
-    # orphan USUBJID (SDTM-004), duplicate key (SDTM-005), inverted AE dates (SDTM-006)
+    # orphan USUBJID (SDTM-004), duplicate key (SDTM-005), inverted AE dates (SDTM-006),
+    # implausible AGE (SDTM-008), and CT codelist violation (SDTM-009)
     targeted = {
         "DM": [
             {
@@ -92,8 +95,8 @@ def test_sdtm_catches_all_standardized_rules_001_to_008(tmp_path: Path) -> None:
                 "RFSTDTC": "2026-02-01",
                 "RFENDTC": "2026-01-15",  # SDTM-007
                 "ARMCD": "TRT",
-                "SEX": "X",  # SDTM-008
-                "AGE": 55,
+                "SEX": "X",  # SDTM-009
+                "AGE": -3,  # SDTM-008
             },
             {
                 "STUDYID": "TST-01",
@@ -139,11 +142,137 @@ def test_sdtm_catches_all_standardized_rules_001_to_008(tmp_path: Path) -> None:
         ],
     }
     t_rep = validate_sdtm_datasets(targeted)
-    for rid in ("SDTM-001", "SDTM-002", "SDTM-003", "SDTM-004", "SDTM-005", "SDTM-006", "SDTM-007", "SDTM-008"):
+    for rid in (
+        "SDTM-001",
+        "SDTM-002",
+        "SDTM-003",
+        "SDTM-004",
+        "SDTM-005",
+        "SDTM-006",
+        "SDTM-007",
+        "SDTM-008",
+        "SDTM-009",
+    ):
         assert t_rep["rule_counts"][rid] >= 1, f"Targeted check missed {rid}"
 
     out = export_sdtm_reports(t_rep, tmp_path / "targeted_reports")
     assert out["json"].exists() and out["md"].exists()
+
+
+def test_sdtm_001_scrnfail_exemption_and_sdtm_007_screening_vs_teae_split() -> None:
+    datasets = {
+        "DM": [
+            {
+                "STUDYID": "P21-TEST",
+                "DOMAIN": "DM",
+                "USUBJID": "P21-001",
+                "SUBJID": "001",
+                "RFSTDTC": "",  # Exempt SCRNFAIL -> INFO, not ERROR
+                "RFENDTC": "",
+                "RFICDTC": "2026-01-01",
+                "ARMCD": "Scrnfail",
+                "SEX": "F",
+                "AGE": 62,
+                "ETHNIC": "NOT HISPANIC OR LATINO",
+            },
+            {
+                "STUDYID": "P21-TEST",
+                "DOMAIN": "DM",
+                "USUBJID": "P21-002",
+                "SUBJID": "002",
+                "RFSTDTC": "2026-02-01",
+                "RFENDTC": "2026-08-01",
+                "RFICDTC": "2026-01-15",
+                "DTHDTC": "2026-06-01",
+                "ARMCD": "TRT",
+                "SEX": "M",
+                "AGE": 58,
+                "ETHNIC": "HISPANIC OR LATINO",
+            },
+        ],
+        "VS": [
+            {
+                "STUDYID": "P21-TEST",
+                "DOMAIN": "VS",
+                "USUBJID": "P21-002",
+                "VSSEQ": 1,
+                "VSTESTCD": "SYSBP",
+                "VISIT": "SCREENING 1",
+                "VSDTC": "2026-01-20",  # Legitimate screening -> INFO
+                "VSSTRESN": 122.0,
+            },
+            {
+                "STUDYID": "P21-TEST",
+                "DOMAIN": "VS",
+                "USUBJID": "P21-002",
+                "VSSEQ": 2,
+                "VSTESTCD": "SYSBP",
+                "VISIT": "WEEK 2",
+                "VSDTC": "2026-01-10",  # Precedes RFICDTC -> WARNING
+                "VSSTRESN": 120.0,
+            },
+        ],
+        "AE": [
+            {
+                "STUDYID": "P21-TEST",
+                "DOMAIN": "AE",
+                "USUBJID": "P21-002",
+                "AESEQ": 1,
+                "AETERM": "HEADACHE",
+                "EPOCH": "TREATMENT",
+                "AESTDTC": "2026-01-25",  # TEAE inversion (EPOCH=TREATMENT < RFSTDTC) -> WARNING
+                "AEENDTC": "2026-01-26",
+                "AESEV": "MILD",
+                "AESER": "N",
+            },
+            {
+                "STUDYID": "P21-TEST",
+                "DOMAIN": "AE",
+                "USUBJID": "P21-002",
+                "AESEQ": 2,
+                "AETERM": "FATIGUE",
+                "AESTDTC": "2026-06-10",  # After DTHDTC -> ERROR
+                "AEENDTC": "2026-06-11",
+                "AESEV": "MODERATE",
+                "AESER": "N",
+            },
+        ],
+    }
+    rep = validate_sdtm_datasets(datasets)
+    assert rep["expected_screen_failures_without_rfstdtc"] == 1
+    assert rep["rule_counts"]["SDTM-001"] == 0
+    assert rep["info_rule_counts"]["SDTM-001"] == 1
+    assert rep["info_rule_counts"]["SDTM-007"] == 1
+    # 1 pre-consent WARNING + 1 TEAE inversion WARNING + 1 post-death ERROR = 3 actionable SDTM-007
+    assert rep["rule_counts"]["SDTM-007"] == 3
+    assert rep["error_count"] == 1
+    assert rep["warning_count"] == 2
+
+
+def test_sdtm_009_controlled_terminology_and_sdtm_010_define_xml(tmp_path: Path) -> None:
+    clean = generate_synthetic_sdtm_benchmark(n_subjects=8, seed=11, inject_defects=False)
+    xml_path = tmp_path / "define.xml"
+    xml_str = generate_define_xml_summary(clean, study_id="SYNTH-CARDIO-2026", output_path=xml_path)
+    assert xml_path.exists()
+    assert "DefineVersion=\"2.1.0\"" in xml_str
+
+    val_ok = validate_define_xml(xml_path, datasets=clean)
+    assert val_ok["passed"] is True
+    assert val_ok["error_count"] == 0
+    assert val_ok["warning_count"] == 0
+    assert set(val_ok["domains_defined"]) == {"DM", "AE", "VS", "LB"}
+
+    # Test SDTM-010 catches broken codelist ref and missing mandatory variable
+    broken_xml = xml_str.replace('CodeListOID="CL.SEX"', 'CodeListOID="CL.NONEXISTENT"')
+    val_bad = validate_define_xml(broken_xml, datasets=clean)
+    assert val_bad["passed"] is False
+    assert val_bad["error_count"] >= 1
+
+    # Test SDTM-009 catches ETHNIC and VSTESTCD violations
+    clean["DM"][0]["ETHNIC"] = "INVALID_ETHNIC"
+    clean["VS"][0]["VSTESTCD"] = "bad_code_too_long"
+    rep_ct = validate_sdtm_datasets(clean, define_xml=xml_path)
+    assert rep_ct["rule_counts"]["SDTM-009"] >= 2
 
 
 def test_ich_e6r3_rbm_classification_kri_qtl_and_exports(tmp_path: Path) -> None:
@@ -349,7 +478,7 @@ def test_benchmark_runner_exports_300dpi_png_svg_and_metrics_in_tmp_path(tmp_pat
 
     payload = json.loads(res["metrics_json"].read_text(encoding="utf-8"))
     assert payload["benchmark_label"] == "Synthetic Benchmark (No PHI)"
-    assert payload["sdtm_benchmark"]["clean_rules_passed"] == 8
+    assert payload["sdtm_benchmark"]["clean_rules_passed"] == 10
     assert payload["sdtm_benchmark"]["injected_errors_caught"] >= 5
     assert sum(payload["ich_e6r3_rbm_summary"]["site_counts"].values()) == 12
 
