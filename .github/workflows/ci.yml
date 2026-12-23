@@ -29,7 +29,7 @@ jobs:
             ln -s "$PWD" ../sentinel-compliance-auditor
           fi
           if [ ! -e ../computational-biology-portfolio ]; then
-            git clone --depth 1 https://github.com/kaledbouchagraoui7-bot/computational-biology-portfolio.git ../computational-biology-portfolio || true
+            git clone --depth 1 https://github.com/Kaled-Bouchagraoui/computational-biology-portfolio.git ../computational-biology-portfolio || true
           fi
           PYTHONPATH=.:pms_monitor pytest -v
       - name: Run ruff (if src/tests present)
