@@ -7,7 +7,8 @@ on:
     branches: [ main ]
 
 jobs:
-  test:
+  offline-test-suite:
+    name: Offline Tracked Test Suite (excludes gitignored local outreach tests)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
