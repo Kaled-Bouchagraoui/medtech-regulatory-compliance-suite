@@ -8,7 +8,7 @@ on:
 
 jobs:
   offline-test-suite:
-    name: Offline Tracked Test Suite (excludes gitignored local outreach tests)
+    name: Offline Scientific & Regulatory Test Suite
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -18,10 +18,9 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install pytest ruff
+          pip install pytest pytest-cov ruff
           if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
-          if [ -f computational-biology-portfolio/requirements.txt ]; then pip install -r computational-biology-portfolio/requirements.txt; fi
-      - name: Run pytest
+      - name: Run pytest with coverage
         run: |
           if [ ! -e ../pms-clinicaltrials-openfda-monitor ] && [ -d pms_monitor ]; then
             ln -s "$PWD/pms_monitor" ../pms-clinicaltrials-openfda-monitor
@@ -32,7 +31,7 @@ jobs:
           if [ ! -e ../computational-biology-portfolio ]; then
             git clone --depth 1 https://github.com/Kaled-Bouchagraoui/computational-biology-portfolio.git ../computational-biology-portfolio || true
           fi
-          PYTHONPATH=.:pms_monitor pytest -v
+          PYTHONPATH=.:pms_monitor pytest -v --cov=src --cov=pms_monitor --cov-report=term-missing
       - name: Run ruff (if src/tests present)
         run: |
           if [ -d src ] && [ -d tests ]; then ruff check src tests; fi
