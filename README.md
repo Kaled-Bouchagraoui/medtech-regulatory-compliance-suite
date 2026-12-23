@@ -78,7 +78,7 @@ If you reference this software or technical report, please cite the Zenodo archi
 @software{bouchagraoui_2026_medtech_suite,
   author       = {Bouchagraoui, Kaled},
   title        = {Unified MedTech Regulatory, Clinical Trials \& Post-Market Surveillance Compliance Suite},
-  version      = {1.4.0},
+  version      = {1.4.1},
   year         = {2026},
   publisher    = {Zenodo},
   doi          = {10.5281/zenodo.24256656},
